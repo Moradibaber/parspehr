@@ -322,7 +322,25 @@ const headers = ensureDecreeHeaders();
 const vals = (data.decreeValues && data.decreeValues[code]) || {};
 let decreeSum = 0, eidSum = 0;
 headers.forEach(function(h) {
-const amt = Number(vals[h.id]) || 0;
+var amt = Number(vals[h.id]) || 0;
+if (!amt) {
+  try {
+    var empList = (data.employees || []);
+    var emp = null;
+    for (var ei = 0; ei < empList.length; ei++) {
+      if (empList[ei] && String(empList[ei].code) === String(code)) { emp = empList[ei]; break; }
+    }
+    var hnm = String(h.name || '').replace(/\u200c/g,'').replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\s+/g,' ').trim();
+    (emp && emp.customItems || []).forEach(function(ci) {
+      if (!ci || !ci.name) return;
+      var cn = String(ci.name).replace(/\u200c/g,'').replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\s+/g,' ').trim();
+      if (cn === hnm || cn.indexOf(hnm) >= 0 || hnm.indexOf(cn) >= 0) {
+        var ca = Number(ci.amount) || 0;
+        if (ca > 0) amt = ca;
+      }
+    });
+  } catch (eFb) {}
+}
 if (h.subjectDecree !== false) decreeSum += amt;
 if (h.subjectEid !== false) eidSum += amt;
 });
@@ -1157,6 +1175,43 @@ itemDetails.push({ name: shiftLabels[st] || 'نوبت‌کاری', amount: shift
 // نوبت‌کاری معمولاً مشمول بیمه و مالیات است
 insBase += shiftAmount;
 }
+// هدرهای حکم با مبلغ>0 که هنوز در فیش نیستند (+ مبلغ از کارت در صورت صفر بودن هدر)
+try {
+  var _hdrs = ensureDecreeHeaders();
+  var _dvals = (data.decreeValues && (data.decreeValues[emp.code] || data.decreeValues[String(emp.code)])) || {};
+  var _have = {};
+  (itemDetails || []).forEach(function(it) {
+    if (it && it.name) _have[String(it.name).replace(/\u200c/g,'').replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\s+/g,' ').trim()] = 1;
+  });
+  function _normN(s) {
+    return String(s || '').replace(/\u200c/g,'').replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\s+/g,' ').trim();
+  }
+  _hdrs.forEach(function(h) {
+    if (!h || h.subjectDecree === false) return;
+    var hnm = _normN(h.name || h.id);
+    if (!hnm || _have[hnm]) return;
+    var amt = Number(_dvals[h.id]) || 0;
+    if (!amt) {
+      (emp.customItems || []).forEach(function(ci) {
+        if (!ci || !ci.name) return;
+        var cn = _normN(ci.name);
+        if (cn === hnm || cn.indexOf(hnm) >= 0 || hnm.indexOf(cn) >= 0) {
+          var ca = Number(ci.amount) || 0;
+          if (ca > 0) amt = ca;
+        }
+      });
+    }
+    if (!(amt > 0)) return;
+    itemDetails.push({ name: h.name || hnm, amount: amt });
+    totalAllow += amt;
+    try {
+      var flags = findAllowanceFlags(h.name || hnm);
+      if (flags && flags.ins) insBase += amt;
+      if (flags && flags.tax) taxBase += amt;
+    } catch (eF) {}
+    _have[hnm] = 1;
+  });
+} catch (eHdrItems) {}
 const _fin = function(x) { var n = Number(x); return isFinite(n) ? n : 0; };
 const gross = _fin(basicAmount) + _fin(otAmount) + _fin(nightAmount) + _fin(shiftAmount) + _fin(totalAllow);
 let insurance = 0, tax = 0;
