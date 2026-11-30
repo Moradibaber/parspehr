@@ -317,30 +317,58 @@ if (!data.decreeValues) data.decreeValues = {};
 return data.decreeHeaders;
 }
 
+function _normDecreeName(s) {
+return String(s == null ? '' : s).replace(/[\u200c\u200d\u200e\u200f\u00a0]/g,'').replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\s+/g,' ').trim();
+}
+
+function _headerAppliesToContract(h, contractType) {
+if (!h) return false;
+var cts = h.contractTypes;
+if (!cts || !Array.isArray(cts) || !cts.length) return true;
+var ct = String(contractType || 'normal').trim() || 'normal';
+return cts.indexOf(ct) >= 0;
+}
+
 function getDecreeEmpTotals(code) {
-const headers = ensureDecreeHeaders();
-const vals = (data.decreeValues && data.decreeValues[code]) || {};
+const headersAll = ensureDecreeHeaders();
+const vals = (data.decreeValues && (data.decreeValues[code] || data.decreeValues[String(code)])) || {};
+var emp = null;
+try {
+  var empList = (data.employees || []);
+  for (var ei = 0; ei < empList.length; ei++) {
+    if (empList[ei] && String(empList[ei].code) === String(code)) { emp = empList[ei]; break; }
+  }
+} catch (eE) {}
+const headers = headersAll.filter(function(h) {
+  return _headerAppliesToContract(h, emp && emp.contractType);
+});
 let decreeSum = 0, eidSum = 0;
 headers.forEach(function(h) {
 var amt = Number(vals[h.id]) || 0;
-if (!amt) {
+if (!(amt > 0)) {
   try {
-    var empList = (data.employees || []);
-    var emp = null;
-    for (var ei = 0; ei < empList.length; ei++) {
-      if (empList[ei] && String(empList[ei].code) === String(code)) { emp = empList[ei]; break; }
-    }
-    var hnm = String(h.name || '').replace(/\u200c/g,'').replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\s+/g,' ').trim();
+    var hnm = _normDecreeName(h.name || h.id);
     (emp && emp.customItems || []).forEach(function(ci) {
       if (!ci || !ci.name) return;
-      var cn = String(ci.name).replace(/\u200c/g,'').replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\s+/g,' ').trim();
-      if (cn === hnm || cn.indexOf(hnm) >= 0 || hnm.indexOf(cn) >= 0) {
+      if (ci.isDeduction || ci.enabled === false) return;
+      var cn = _normDecreeName(ci.name);
+      if (cn === hnm) {
         var ca = Number(ci.amount) || 0;
         if (ca > 0) amt = ca;
       }
     });
+    // حقوق پایه / سنوات از کارت
+    if (!(amt > 0) && emp) {
+      var hn2 = hnm;
+      if (/^حقوق (و مزد )?پایه/.test(hn2) || hn2 === 'حقوق پایه') {
+        amt = Number(emp.basicSalary) || 0;
+      } else if (/^پایه سنوات/.test(hn2) || hn2 === 'پایه سنوات') {
+        amt = Number(emp.seniorityBase) || 0;
+      }
+    }
   } catch (eFb) {}
 }
+if (!(amt > 0)) return;
 if (h.subjectDecree !== false) decreeSum += amt;
 if (h.subjectEid !== false) eidSum += amt;
 });
