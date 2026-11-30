@@ -1123,6 +1123,11 @@ val = Math.round(amt);
 val = Math.round(amt * ratioBase);
 }
 }
+if (val <= 0 && amt > 0 && !asDeduction && !asArrears) {
+  // مبلغ روی کارت هست ولی تعداد/کارکرد صفر بوده — غیر ناهار: مبلغ کارت در فیش بیاید
+  var _isLunchCi = (typeof isLunchItemName === 'function') ? isLunchItemName(ci.name) : /ناهار|نهار|غذا|خوراک/.test(String(ci.name || ''));
+  if (!_isLunchCi) val = Math.round(amt);
+}
 if (val <= 0) return;
 if (asDeduction) {
 totalDeductions += val;
