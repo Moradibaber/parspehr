@@ -1232,6 +1232,20 @@ function syncCardSalaryIntoDecreeData(data) {
         data.decreeValues[code][h.id] = Number(emp.seniorityBase) || 0;
       }
     });
+    // آیتم‌های سفارشی کارت (ایاب ذهاب، حق موتور و …) → هدر هم‌نام در حکم (فقط اگر مقدار حکم خالی/صفر است)
+    function normCi(s) { return String(s || '').replace(/[\u200c\u200d]/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim(); }
+    (emp.customItems || []).forEach(function (ci) {
+      if (!ci || !ci.name || ci.isDeduction) return;
+      if (ci.enabled === false || String(ci.enabled || '').trim() === 'غیرفعال') return;
+      var amt = Number(ci.amount) || 0;
+      if (!(amt > 0)) return;
+      var cn = normCi(ci.name);
+      headers.forEach(function (h) {
+        if (!h || isBas(h) || isSen(h)) return;
+        if (normCi(h.name || h.id) !== cn) return;
+        if (!(Number(data.decreeValues[code][h.id]) > 0)) data.decreeValues[code][h.id] = amt;
+      });
+    });
   });
   return data;
 }
