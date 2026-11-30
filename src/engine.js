@@ -1180,40 +1180,67 @@ itemDetails.push({ name: shiftLabels[st] || 'نوبت‌کاری', amount: shift
 // نوبت‌کاری معمولاً مشمول بیمه و مالیات است
 insBase += shiftAmount;
 }
-// هدرهای حکم با مبلغ>0 که هنوز در فیش نیستند (+ مبلغ از کارت در صورت صفر بودن هدر)
+// آیتم‌های کارت با مبلغ>0 که در فیش نیامده‌اند + هدرهای حکم
 try {
-  var _hdrs = ensureDecreeHeaders();
-  var _dvals = (data.decreeValues && (data.decreeValues[emp.code] || data.decreeValues[String(emp.code)])) || {};
-  var _have = {};
-  (itemDetails || []).forEach(function(it) {
-    if (it && it.name) _have[String(it.name).replace(/\u200c/g,'').replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\s+/g,' ').trim()] = 1;
-  });
   function _normN(s) {
     return String(s || '').replace(/\u200c/g,'').replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\s+/g,' ').trim();
   }
+  function _parseAmt(v) {
+    if (v == null || v === '') return 0;
+    if (typeof v === 'number' && isFinite(v)) return v;
+    var n = Number(String(v).replace(/,/g, '').replace(/[۰-۹]/g, function(d) {
+      return '0123456789'['۰۱۲۳۴۵۶۷۸۹'.indexOf(d)];
+    }).trim());
+    return isFinite(n) ? n : 0;
+  }
+  var _have = {};
+  (itemDetails || []).forEach(function(it) {
+    if (it && it.name) _have[_normN(it.name)] = 1;
+  });
+  // 1) همه customItems کارت با مبلغ
+  (emp.customItems || []).forEach(function(ci) {
+    if (!ci || !ci.name) return;
+    if (ci.enabled === false || ci.enabled === 0) return;
+    var hnm = _normN(ci.name);
+    if (!hnm || _have[hnm]) return;
+    if (/ناهار|نهار|غذا|خوراک/.test(hnm)) return;
+    var amt = _parseAmt(ci.amount);
+    if (!(amt > 0)) return;
+    itemDetails.push({ name: ci.name, amount: Math.round(amt) });
+    totalAllow += Math.round(amt);
+    try {
+      var flags = findAllowanceFlags(ci.name);
+      if (flags && flags.ins) insBase += Math.round(amt);
+      if (flags && flags.tax) taxBase += Math.round(amt);
+    } catch (eF) {}
+    _have[hnm] = 1;
+  });
+  // 2) هدرهای حکم با مبلغ>0
+  var _hdrs = ensureDecreeHeaders();
+  var _dvals = (data.decreeValues && (data.decreeValues[emp.code] || data.decreeValues[String(emp.code)])) || {};
   _hdrs.forEach(function(h) {
     if (!h || h.subjectDecree === false) return;
     var hnm = _normN(h.name || h.id);
     if (!hnm || _have[hnm]) return;
-    var amt = Number(_dvals[h.id]) || 0;
-    if (!amt) {
+    var amt = _parseAmt(_dvals[h.id]);
+    if (!(amt > 0)) {
       (emp.customItems || []).forEach(function(ci) {
         if (!ci || !ci.name) return;
         var cn = _normN(ci.name);
         if (cn === hnm || cn.indexOf(hnm) >= 0 || hnm.indexOf(cn) >= 0) {
-          var ca = Number(ci.amount) || 0;
+          var ca = _parseAmt(ci.amount);
           if (ca > 0) amt = ca;
         }
       });
     }
     if (!(amt > 0)) return;
-    itemDetails.push({ name: h.name || hnm, amount: amt });
-    totalAllow += amt;
+    itemDetails.push({ name: h.name || hnm, amount: Math.round(amt) });
+    totalAllow += Math.round(amt);
     try {
-      var flags = findAllowanceFlags(h.name || hnm);
-      if (flags && flags.ins) insBase += amt;
-      if (flags && flags.tax) taxBase += amt;
-    } catch (eF) {}
+      var flags2 = findAllowanceFlags(h.name || hnm);
+      if (flags2 && flags2.ins) insBase += Math.round(amt);
+      if (flags2 && flags2.tax) taxBase += Math.round(amt);
+    } catch (eF2) {}
     _have[hnm] = 1;
   });
 } catch (eHdrItems) {}
@@ -1298,7 +1325,7 @@ loanUpdates.push({ code: emp.code, loanRemaining: emp.loanRemaining, loanLocked:
 results.forEach(function (r) { r.calcVer = '2026-11-27-a'; });
 applyTransferredAdjustmentsToResults(key, results);
 data.payrolls[key] = results;
-return { ok: true, results: results, loanUpdates: loanUpdates, workDayCaps: workDayCaps, empErrors: empErrors, calcVer: '2026-11-27-a' };
+return { ok: true, results: results, loanUpdates: loanUpdates, workDayCaps: workDayCaps, empErrors: empErrors, calcVer: '2026-11-30-motor' };
 }
 
 function runEid(year, minDaily, leaveCeilingVal, includeSpecialDays) {
