@@ -1378,13 +1378,14 @@
     <div class="card">
       <div class="section-title">شیت حکم</div>
       <p style="font-size:0.82rem;color:#64748b;margin-bottom:10px;">
-        هدرهای مشمول حکم را تعریف کنید. برای هر کارمند مبالغ را وارد کنید. جمع حکم و جمع مشمول عیدی/سنوات خودکار محاسبه می‌شود.
+        هدرهای مشمول حکم را تعریف کنید. مبالغ آیتم‌های سفارشی کارت کارمند که نامشان با هدر یکی است به‌صورت خودکار پر می‌شوند. جمع حکم فقط از هدرهای غیرصفرِ مربوط به نوع قرارداد همان نفر محاسبه می‌شود. برای هر هدر می‌توانید مشخص کنید در کدام انواع قرارداد نمایش داده شود.
       </p>
       <div style="display:grid;grid-template-columns:1fr 280px;gap:14px;">
         <div style="overflow-x:auto;">
           <div style="margin-bottom:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:end;">
             <div class="form-group" style="margin:0;"><label>سال حکم</label><input type="number" id="decreeYear" value="1405" style="width:90px;"></div>
             <button class="btn btn-primary btn-sm" onclick="renderDecreeTable()">بارگذاری کارکنان</button>
+            <button class="btn btn-outline btn-sm" onclick="syncAllCardItemsToDecree(true);renderDecreeTable();saveToCache();alert('مبالغ از کارت کارمند (آیتم‌های هم‌نام با هدر) به شیت حکم منتقل شد.');">همگام‌سازی از کارت</button>
             <button class="btn btn-warning btn-sm" onclick="openDecreeSyncPicker('transfer')">انتقال انتخابی از کارکنان و مزایا</button>
             <button class="btn btn-success btn-sm" onclick="saveDecree()">ذخیره حکم</button>
           </div>
@@ -7726,12 +7727,20 @@ function ensureDecreeHeaders() {
   return data.decreeHeaders;
 }
 
-/** پیدا کردن هدر حکم با نام (بدون حساسیت به فاصله اضافی) */
+/** نرمال‌سازی نام برای تطبیق هدر با آیتم کارت (ی/ک، فاصله، نیم‌فاصله) */
+function normDecreeName(s) {
+  return String(s == null ? '' : s)
+    .replace(/[\u200c\u200d\u200e\u200f\u00a0]/g, '')
+    .replace(/ي/g, 'ی').replace(/ك/g, 'ک')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function findDecreeHeaderByName(name) {
-  const n = String(name || '').trim();
+  const n = normDecreeName(name);
   if (!n) return null;
   return (data.decreeHeaders || []).find(function(h) {
-    return String(h.name || '').trim() === n;
+    return normDecreeName(h.name || h.id) === n;
   }) || null;
 }
 
@@ -7743,7 +7752,7 @@ function collectDecreeSourceItems() {
     const n = String(name || '').trim();
     if (!n || seen[n]) return;
     if (n.indexOf('آیتم جدید') === 0) return;
-    if (isDeductionOrArrearsItem({ name: n })) return;
+    if (typeof isDeductionOrArrearsItem === 'function' && isDeductionOrArrearsItem({ name: n })) return;
     seen[n] = true;
     items.push({ name: n, source: source || '' });
   }
@@ -7820,7 +7829,8 @@ function applyDecreeHeadersSelected(names) {
         id: 'h_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
         name: n,
         subjectDecree: true,
-        subjectEid: true
+        subjectEid: true,
+        contractTypes: [] // خالی = همه قراردادها
       });
       added++;
     }
@@ -7840,48 +7850,50 @@ async function applyDecreeTransferSelected(selectedNames) {
         id: 'h_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
         name: name,
         subjectDecree: true,
-        subjectEid: true
+        subjectEid: true,
+        contractTypes: []
       };
       data.decreeHeaders.push(h);
     }
     return h;
   };
-  const selectedSet = {};
-  selectedNames.forEach(function(n) { selectedSet[n] = true; });
   const year = Number(document.getElementById('decreeYear') && document.getElementById('decreeYear').value) || data.settings.currentYear || 1405;
-  const month = 12;
   let filled = 0;
 
   getActiveEmployees().forEach(function(emp) {
     if (!data.decreeValues[emp.code]) data.decreeValues[emp.code] = {};
   });
-  try { if (typeof syncAllCardSalaryToDecree === 'function') syncAllCardSalaryToDecree(); } catch (eD) {}
+  try { if (typeof syncAllCardItemsToDecree === 'function') syncAllCardItemsToDecree(); } catch (eD) {}
   const out = await callCalcServer('decreeAmounts', {
     year: year, selectedNames: selectedNames, employees: getActiveEmployees(), allowances: data.allowances || []
   });
   if (!out) return;
-  out.entries.forEach(function(en) {
+  (out.entries || []).forEach(function(en) {
     const h = ensureHeader(en.name);
+    if (!data.decreeValues[en.code]) data.decreeValues[en.code] = {};
     data.decreeValues[en.code][h.id] = en.amount;
     filled++;
   });
+  // پر کردن از کارت برای آیتم‌هایی که سرور مقدار نداد (مثلاً فقط روی کارت سفارشی)
+  try { syncAllCardItemsToDecree(true); } catch (e2) {}
 
   renderDecreeHeaders();
   renderDecreeTable();
   addChangeLog('حکم', String(year), 'انتقال انتخابی ' + selectedNames.length + ' آیتم از کارکنان/مزایا');
   saveToCache();
-  alert('انتقال انجام شد.\nتعداد آیتم انتخاب‌شده: ' + selectedNames.length + '\nفقط موارد تیک‌خورده منتقل شدند.');
+  alert('انتقال انجام شد. ' + filled + ' مقدار از سرور + همگام‌سازی کارت.');
 }
 
 function addDecreeHeader() {
   if (!requireRole(['admin','operator'], 'ابتدا وارد شوید.')) return;
-  const name = prompt('نام هدر جدید (مثلاً حق مسئولیت، فوق‌العاده شغل، ...):');
+  const name = prompt('نام هدر جدید (مثلاً حق مسئولیت، فوق‌العاده شغل، حق موتور، ایاب ذهاب...):');
   if (!name || !name.trim()) return;
   ensureDecreeHeaders().push({
     id: 'h_' + Date.now() + '_' + Math.random().toString(36).slice(2,5),
     name: name.trim(),
     subjectDecree: true,
-    subjectEid: true
+    subjectEid: true,
+    contractTypes: []
   });
   renderDecreeHeaders();
   renderDecreeTable();
@@ -7897,6 +7909,41 @@ function removeDecreeHeader(id) {
   renderDecreeTable();
   saveToCache();
 }
+
+/** آیا این هدر برای این نوع قرارداد فعال است؟ (خالی = همه) */
+function headerAppliesToContract(h, contractType) {
+  if (!h) return false;
+  var cts = h.contractTypes;
+  if (!cts || !Array.isArray(cts) || !cts.length) return true;
+  var ct = String(contractType || 'normal').trim() || 'normal';
+  return cts.indexOf(ct) >= 0;
+}
+
+/** هدرهای قابل‌نمایش با توجه به فیلتر قرارداد شیت */
+function getVisibleDecreeHeaders() {
+  var headers = ensureDecreeHeaders();
+  var st = null;
+  try { st = getSheetFilterState('decree'); } catch (e) {}
+  var selectedCts = (st && st.contractTypes && st.contractTypes.length) ? st.contractTypes : null;
+  if (!selectedCts) return headers.slice();
+  // اگر همه انواع قرارداد تیک خورده‌اند → همه هدرها
+  var allCts = [];
+  try {
+    document.querySelectorAll('.decree-ct-filter').forEach(function(cb) { allCts.push(cb.value); });
+  } catch (e2) {}
+  if (allCts.length && selectedCts.length >= allCts.length) return headers.slice();
+  return headers.filter(function(h) {
+    if (!h.contractTypes || !h.contractTypes.length) return true;
+    return h.contractTypes.some(function(ct) { return selectedCts.indexOf(ct) >= 0; });
+  });
+}
+
+function getDecreeHeadersForEmp(emp) {
+  var headers = ensureDecreeHeaders();
+  var ct = (emp && emp.contractType) || 'normal';
+  return headers.filter(function(h) { return headerAppliesToContract(h, ct); });
+}
+
 function renderDecreeHeaders() {
   const box = document.getElementById('decreeHeadersList');
   if (!box) return;
@@ -7905,26 +7952,114 @@ function renderDecreeHeaders() {
     box.innerHTML = '<div class="empty" style="padding:12px;">هنوز هدری تعریف نشده.</div>';
     return;
   }
+  var ctOptions = [];
+  try {
+    if (typeof getKnownContractTypes === 'function') ctOptions = getKnownContractTypes();
+    else if (data.settings && data.settings.contractTypesList) {
+      ctOptions = (data.settings.contractTypesList || []).map(function(x) {
+        return typeof x === 'string' ? { id: x, name: x } : { id: x.id || x.name, name: x.name || x.id };
+      });
+    }
+  } catch (e) {}
+  if (!ctOptions.length) {
+    ctOptions = [
+      { id: 'normal', name: 'عادی' },
+      { id: 'daily', name: 'روزمزد' },
+      { id: 'hourly', name: 'ساعتی' }
+    ];
+  }
   box.innerHTML = list.map(function(h) {
+    var cts = Array.isArray(h.contractTypes) ? h.contractTypes : [];
+    var ctChecks = ctOptions.map(function(opt) {
+      var id = opt.id || opt;
+      var lab = opt.name || opt.id || opt;
+      var checked = !cts.length || cts.indexOf(id) >= 0;
+      return '<label class="check-label" style="font-size:0.68rem;margin-left:6px;">' +
+        '<input type="checkbox" ' + (checked ? 'checked' : '') +
+        ' onchange="toggleDecreeHeaderContract(\'' + h.id + '\',\'' + String(id).replace(/'/g, '') + '\',this.checked)">' +
+        (typeof contractTypeLabel === 'function' ? contractTypeLabel(id) : lab) + '</label>';
+    }).join('');
     return '<div style="border:1px solid #ccfbf1;border-radius:8px;padding:8px;margin-bottom:6px;background:#f0fdfa;">' +
       '<div style="font-weight:600;font-size:0.85rem;margin-bottom:4px;">' + h.name +
       ' <button class="btn btn-danger btn-sm" style="float:left;padding:2px 6px;" onclick="removeDecreeHeader(\'' + h.id + '\')">×</button></div>' +
       '<label class="check-label"><input type="checkbox" ' + (h.subjectDecree !== false ? 'checked' : '') +
       ' onchange="toggleDecreeFlag(\'' + h.id + '\',\'subjectDecree\',this.checked)"> مشمول حکم</label> ' +
       '<label class="check-label"><input type="checkbox" ' + (h.subjectEid !== false ? 'checked' : '') +
-      ' onchange="toggleDecreeFlag(\'' + h.id + '\',\'subjectEid\',this.checked)"> مشمول عیدی/سنوات</label></div>';
+      ' onchange="toggleDecreeFlag(\'' + h.id + '\',\'subjectEid\',this.checked)"> مشمول عیدی/سنوات</label>' +
+      '<div style="margin-top:6px;padding-top:6px;border-top:1px dashed #99f6e4;">' +
+      '<div style="font-size:0.7rem;color:#0f766e;font-weight:600;margin-bottom:4px;">قراردادهای مشمول این هدر (خالی/همه = همه انواع):</div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:4px;">' + ctChecks + '</div></div></div>';
   }).join('');
 }
+
 function toggleDecreeFlag(id, flag, val) {
   const h = (data.decreeHeaders || []).find(function(x) { return x.id === id; });
   if (h) { h[flag] = val; renderDecreeTable(); saveToCache(); }
 }
+
+function toggleDecreeHeaderContract(hid, ctId, on) {
+  var h = (data.decreeHeaders || []).find(function(x) { return x && String(x.id) === String(hid); });
+  if (!h) return;
+  if (!Array.isArray(h.contractTypes)) h.contractTypes = [];
+  // اگر قبلاً خالی بود (= همه)، هنگام اولین تغییر لیست همه را پر کن و سپس یکی را بردار
+  if (!h.contractTypes.length) {
+    try {
+      var all = [];
+      if (typeof getKnownContractTypes === 'function') {
+        getKnownContractTypes().forEach(function(o) { all.push(o.id || o); });
+      }
+      document.querySelectorAll('.decree-ct-filter').forEach(function(cb) {
+        if (cb.value && all.indexOf(cb.value) < 0) all.push(cb.value);
+      });
+      if (!all.length) all = ['normal', 'daily', 'hourly'];
+      h.contractTypes = all.slice();
+    } catch (e) { h.contractTypes = ['normal', 'daily', 'hourly']; }
+  }
+  var i = h.contractTypes.indexOf(ctId);
+  if (on && i < 0) h.contractTypes.push(ctId);
+  if (!on && i >= 0) h.contractTypes.splice(i, 1);
+  // اگر همه انواع انتخاب شدند → خالی بگذار (= همه)
+  try {
+    var allCts = [];
+    if (typeof getKnownContractTypes === 'function') {
+      getKnownContractTypes().forEach(function(o) { allCts.push(o.id || o); });
+    }
+    if (allCts.length && h.contractTypes.length >= allCts.length) h.contractTypes = [];
+  } catch (e2) {}
+  renderDecreeTable();
+  saveToCache();
+}
+
+/**
+ * جمع حکم / مشمول عیدی:
+ * فقط هدرهایی که برای قرارداد کارمند فعال‌اند و مبلغ > 0 دارند.
+ * اگر decreeValues خالی بود از customItems کارت با نام منطبق پر می‌شود.
+ */
 function getDecreeEmpTotals(code) {
-  const headers = ensureDecreeHeaders();
-  const vals = (data.decreeValues && data.decreeValues[code]) || {};
+  const emp = (data.employees || []).find(function(e) { return e && String(e.code) === String(code); });
+  const headers = emp ? getDecreeHeadersForEmp(emp) : ensureDecreeHeaders();
+  const vals = (data.decreeValues && (data.decreeValues[code] || data.decreeValues[String(code)])) || {};
   let decreeSum = 0, eidSum = 0;
   headers.forEach(function(h) {
-    const amt = Number(vals[h.id]) || 0;
+    var amt = Number(vals[h.id]) || 0;
+    if (!(amt > 0) && emp) {
+      // fallback از آیتم سفارشی کارت با نام یکسان
+      try {
+        var hn = normDecreeName(h.name || h.id);
+        (emp.customItems || []).forEach(function(ci) {
+          if (!ci || !ci.name) return;
+          if (ci.isDeduction || ci.enabled === false) return;
+          if (normDecreeName(ci.name) === hn) {
+            var a = Number(ci.amount) || 0;
+            if (a > 0) amt = a;
+          }
+        });
+        // حقوق پایه / سنوات
+        if (!(amt > 0) && isDecreeBasicHeader(h) && emp.basicSalary != null) amt = Number(emp.basicSalary) || 0;
+        if (!(amt > 0) && isDecreeSeniorityHeader(h) && emp.seniorityBase != null) amt = Number(emp.seniorityBase) || 0;
+      } catch (eFb) {}
+    }
+    if (!(amt > 0)) return; // صفر در جمع لحاظ نشود
     if (h.subjectDecree !== false) decreeSum += amt;
     if (h.subjectEid !== false) eidSum += amt;
   });
@@ -7934,23 +8069,30 @@ function getDecreeEmpTotals(code) {
 function isDecreeBasicHeader(h) {
   if (!h) return false;
   if (String(h.id) === 'basic' || String(h.id) === 'basicSalary') return true;
-  var n = String(h.name || '').replace(/[\u200c\u200d]/g, ' ').replace(/\s+/g, ' ').trim();
+  var n = normDecreeName(h.name || '');
   return /^حقوق (و مزد )?پایه( ماهانه)?$/.test(n) || n === 'حقوق پایه' || n.indexOf('حقوق پایه') === 0;
 }
 function isDecreeSeniorityHeader(h) {
   if (!h) return false;
   if (String(h.id) === 'seniorityBase' || String(h.id) === 'seniority') return true;
-  var n = String(h.name || '').replace(/[\u200c\u200d]/g, ' ').replace(/\s+/g, ' ').trim();
+  var n = normDecreeName(h.name || '');
   return /^پایه سنوات( ماهانه)?$/.test(n) || n === 'پایه سنوات' || n.indexOf('پایه سنوات') === 0;
 }
-/** کارت کارمند → شیت حکم (منبع نمایش/محاسبه برای پایه و سنوات) */
-function syncCardSalaryToDecree(emp) {
+
+/**
+ * همگام‌سازی کامل کارت → حکم:
+ * - حقوق پایه و پایه سنوات
+ * - همه آیتم‌های سفارشی فعال با مبلغ > 0 که نامشان با یک هدر حکم یکی است
+ * forceOverwrite: اگر true باشد حتی مقادیر قبلی حکم را از کارت بازنویسی می‌کند
+ */
+function syncCardSalaryToDecree(emp, forceOverwrite) {
   if (!emp || emp.code == null) return;
   if (!data.decreeValues) data.decreeValues = {};
   var code = String(emp.code);
   if (!data.decreeValues[code]) data.decreeValues[code] = {};
   var vals = data.decreeValues[code];
-  var headers = typeof ensureDecreeHeaders === 'function' ? ensureDecreeHeaders() : (data.decreeHeaders || []);
+  var headers = getDecreeHeadersForEmp(emp);
+
   headers.forEach(function(h) {
     if (isDecreeBasicHeader(h)) {
       if (emp.basicSalary != null && emp.basicSalary !== '') vals[h.id] = Number(emp.basicSalary) || 0;
@@ -7959,7 +8101,24 @@ function syncCardSalaryToDecree(emp) {
       if (emp.seniorityBase != null && emp.seniorityBase !== '') vals[h.id] = Number(emp.seniorityBase) || 0;
     }
   });
+
+  // آیتم‌های سفارشی کارت → هدرهای هم‌نام
+  (emp.customItems || []).forEach(function(ci) {
+    if (!ci || !ci.name) return;
+    if (ci.isDeduction || ci.enabled === false || String(ci.enabled || '').trim() === 'غیرفعال') return;
+    var amt = Number(ci.amount) || 0;
+    if (!(amt > 0)) return;
+    var cn = normDecreeName(ci.name);
+    headers.forEach(function(h) {
+      if (normDecreeName(h.name || h.id) !== cn) return;
+      var cur = Number(vals[h.id]) || 0;
+      if (forceOverwrite || !(cur > 0)) {
+        vals[h.id] = amt;
+      }
+    });
+  });
 }
+
 /** مبالغ حکم برای پایه/سنوات → کارت کارمند */
 function syncDecreeSalaryToCard(code) {
   if (code == null) return;
@@ -7982,43 +8141,82 @@ function syncDecreeSalaryToCard(code) {
 function syncAllCardSalaryToDecree() {
   (data.employees || []).forEach(function(emp) { try { syncCardSalaryToDecree(emp); } catch (e) {} });
 }
+function syncAllCardItemsToDecree(forceOverwrite) {
+  (data.employees || []).forEach(function(emp) {
+    if (!emp || emp.status === 'inactive') return;
+    try { syncCardSalaryToDecree(emp, !!forceOverwrite); } catch (e) {}
+  });
+}
+
+function applyDecreeFilters() {
+  renderDecreeTable();
+}
 
 function renderDecreeTable() {
-  const year = Number(document.getElementById('decreeYear').value) || 1405;
-  const headers = ensureDecreeHeaders();
-  const emps = getActiveEmployees();
+  const year = Number(document.getElementById('decreeYear') && document.getElementById('decreeYear').value) || 1405;
+  const headers = getVisibleDecreeHeaders();
+  var emps = getActiveEmployees();
+  try { emps = filterEmployeesBySheet('decree', emps); } catch (eF) {}
   const wrap = document.getElementById('decreeTableWrap');
   if (!wrap) return;
   if (!emps.length) {
-    wrap.innerHTML = '<div class="empty">کارمند فعالی نیست.</div>';
+    wrap.innerHTML = '<div class="empty">کارمند فعالی با این فیلتر نیست.</div>';
     return;
   }
-  let head = '<tr><th>کد</th><th>نام</th><th>تاریخ استخدام</th>';
+  if (!headers.length) {
+    wrap.innerHTML = '<div class="empty">هدری برای قرارداد(های) انتخاب‌شده تعریف نشده. از پنل «هدرهای حکم» هدر اضافه کنید یا قراردادهای هدر را تنظیم کنید.</div>';
+    return;
+  }
+  // همگام‌سازی خودکار کارت → حکم (پایه + سفارشی‌های هم‌نام با هدر)
+  try { syncAllCardItemsToDecree(false); } catch (eSync) {}
+
+  let head = '<tr><th>کد</th><th>نام</th><th>نوع قرارداد</th><th>تاریخ استخدام</th>';
   headers.forEach(function(h) { head += '<th>' + h.name + '</th>'; });
   head += '<th>جمع حکم</th><th>جمع مشمول عیدی/سنوات</th></tr>';
-  // همیشه حقوق پایه و پایه سنوات از کارت کارمند به حکم همگام شود
-  try { syncAllCardSalaryToDecree(); } catch (eSync) {}
+
   const body = emps.map(function(emp) {
     if (!data.decreeValues[emp.code]) data.decreeValues[emp.code] = {};
-    try { syncCardSalaryToDecree(emp); } catch (e1) {}
+    try { syncCardSalaryToDecree(emp, false); } catch (e1) {}
     const vals = data.decreeValues[emp.code];
+    const empHeaders = getDecreeHeadersForEmp(emp);
+    const empHeaderIds = {};
+    empHeaders.forEach(function(h) { empHeaderIds[h.id] = true; });
+
     headers.forEach(function(h) {
+      if (!empHeaderIds[h.id]) return;
       var v = vals[h.id] != null ? vals[h.id] : 0;
       if (isDecreeBasicHeader(h) && emp.basicSalary != null && emp.basicSalary !== '') v = Number(emp.basicSalary) || 0;
       if (isDecreeSeniorityHeader(h) && emp.seniorityBase != null && emp.seniorityBase !== '') v = Number(emp.seniorityBase) || 0;
+      // اگر هنوز صفر است، از کارت سفارشی بگیر
+      if (!(Number(v) > 0)) {
+        var hn = normDecreeName(h.name || h.id);
+        (emp.customItems || []).forEach(function(ci) {
+          if (!ci || !ci.name || ci.isDeduction || ci.enabled === false) return;
+          if (normDecreeName(ci.name) === hn) {
+            var a = Number(ci.amount) || 0;
+            if (a > 0) v = a;
+          }
+        });
+      }
       vals[h.id] = v;
     });
     const tots = getDecreeEmpTotals(emp.code);
-    let cells = '<td>' + emp.code + '</td><td>' + emp.fullName + '</td><td>' + (emp.hireDate || '—') + '</td>';
+    var ctLab = (typeof contractTypeLabel === 'function') ? contractTypeLabel(emp.contractType || 'normal') : (emp.contractType || 'normal');
+    let cells = '<td>' + emp.code + '</td><td>' + emp.fullName + '</td><td>' + ctLab + '</td><td>' + (emp.hireDate || '—') + '</td>';
     headers.forEach(function(h) {
+      if (!empHeaderIds[h.id]) {
+        cells += '<td style="text-align:center;color:#94a3b8;background:#f8fafc;">—</td>';
+        return;
+      }
       var v = vals[h.id] != null ? vals[h.id] : 0;
-      cells += '<td style="text-align:left;padding:6px 8px;">' + formatNumber(v) + '</td>';
+      cells += '<td style="text-align:left;padding:6px 8px;' + (!(Number(v) > 0) ? 'color:#94a3b8;' : '') + '">' + formatNumber(v) + '</td>';
     });
     cells += '<td style="font-weight:700;color:#0f766e;">' + formatNumber(tots.decreeSum) + '</td>';
     cells += '<td style="font-weight:700;color:#16a34a;">' + formatNumber(tots.eidSum) + '</td>';
     return '<tr>' + cells + '</tr>';
   }).join('');
-  wrap.innerHTML = '<table><thead>' + head + '</thead><tbody>' + body + '</tbody></table>';
+  wrap.innerHTML = '<table><thead>' + head + '</thead><tbody>' + body + '</tbody></table>' +
+    '<p style="font-size:0.72rem;color:#64748b;margin-top:8px;">جمع حکم فقط از هدرهای مشمولِ قرارداد همان کارمند با مبلغ غیرصفر محاسبه می‌شود. مقادیر از کارت کارمند (آیتم‌های سفارشی هم‌نام با هدر) به‌صورت خودکار پر می‌شوند. ستون «—» یعنی این هدر برای نوع قرارداد آن نفر تعریف نشده است.</p>';
 }
 function setDecreeValue(code, hid, val) {
   if (!data.decreeValues[code]) data.decreeValues[code] = {};
@@ -8027,7 +8225,6 @@ function setDecreeValue(code, hid, val) {
     var h = (data.decreeHeaders || []).find(function(x){ return x && String(x.id) === String(hid); });
     if (h && (isDecreeBasicHeader(h) || isDecreeSeniorityHeader(h))) syncDecreeSalaryToCard(code);
   } catch (eSet) {}
-  // به‌روزرسانی جمع‌ها بدون رندر کامل
   const tots = getDecreeEmpTotals(code);
   const rows = document.querySelectorAll('#decreeTableWrap tbody tr');
   rows.forEach(function(tr) {
@@ -8042,9 +8239,8 @@ function setDecreeValue(code, hid, val) {
 }
 function saveDecree() {
   if (!requireRole(['admin','operator'], 'ابتدا وارد شوید.')) return;
-  // همگام‌سازی دوطرفه پایه و سنوات: کارت ↔ حکم
   try {
-    syncAllCardSalaryToDecree();
+    syncAllCardItemsToDecree(false);
     Object.keys(data.decreeValues || {}).forEach(function(code) {
       try { syncDecreeSalaryToCard(code); } catch (e2) {}
     });
@@ -8052,7 +8248,7 @@ function saveDecree() {
   addChangeLog('حکم', document.getElementById('decreeYear').value, 'ذخیره شیت حکم');
   saveToCache();
   try { if (typeof renderEmployees === 'function') renderEmployees(); } catch (eR) {}
-  alert('حکم ذخیره شد. حقوق پایه و پایه سنوات با کارت کارمند همگام شد.');
+  alert('حکم ذخیره شد. حقوق پایه، پایه سنوات و آیتم‌های هم‌نام کارت با حکم همگام شد.');
 }
 
 /* ========== عیدی و سنوات ========== */
