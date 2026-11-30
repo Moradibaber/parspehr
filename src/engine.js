@@ -1152,9 +1152,13 @@ val = Math.round(amt * ratioBase);
 }
 }
 if (val <= 0 && amt > 0 && !asDeduction && !asArrears) {
-  // مبلغ روی کارت هست ولی تعداد/کارکرد صفر بوده — غیر ناهار: مبلغ کارت در فیش بیاید
+  // مبلغ روی کارت هست ولی تعداد/کارکرد صفر بوده — فقط برای آیتم‌های غیرتعدادی و غیرناهار/غیرمأموریت
   var _isLunchCi = (typeof isLunchItemName === 'function') ? isLunchItemName(ci.name) : /ناهار|نهار|غذا|خوراک/.test(String(ci.name || ''));
-  if (!_isLunchCi) val = Math.round(amt);
+  var _etForce = String(ci.entryType || '');
+  var _isQtyType = (_etForce === 'quantity' || _etForce === 'qty_flat' || _etForce === 'qty');
+  var _nmForce = String(ci.name || '').replace(/\u200c/g, '');
+  var _isMission = (/ماموریت|مأموریت/.test(_nmForce) && /روزانه|ساعت/.test(_nmForce));
+  if (!_isLunchCi && !_isQtyType && !_isMission) val = Math.round(amt);
 }
 if (val <= 0) return;
 if (asDeduction) {
@@ -1232,6 +1236,10 @@ try {
     var hnm = _normN(ci.name);
     if (!hnm || _have[hnm]) return;
     if (/ناهار|نهار|غذا|خوراک/.test(hnm)) return;
+    // آیتم تعدادی یا مأموریت روزانه/ساعتی نباید بدون qty به فیش برود (نرخ واحد روی کارت است)
+    var _etFb = String(ci.entryType || '');
+    if (_etFb === 'quantity' || _etFb === 'qty_flat' || _etFb === 'qty') return;
+    if ((/ماموریت|مأموریت/.test(hnm)) && (/روزانه|ساعت/.test(hnm))) return;
     var amt = _parseAmt(ci.amount);
     if (!(amt > 0)) return;
     itemDetails.push({ name: ci.name, amount: Math.round(amt) });
