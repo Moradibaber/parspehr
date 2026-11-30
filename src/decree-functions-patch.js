@@ -166,12 +166,14 @@ function addDecreeHeader() {
   if (!requireRole(['admin','operator'], 'ابتدا وارد شوید.')) return;
   const name = prompt('نام هدر جدید (مثلاً حق مسئولیت، فوق‌العاده شغل، حق موتور، ایاب ذهاب...):');
   if (!name || !name.trim()) return;
+  var ctFilter = (typeof getDecreeHeaderCtFilterValue === 'function') ? getDecreeHeaderCtFilterValue() : '';
   ensureDecreeHeaders().push({
     id: 'h_' + Date.now() + '_' + Math.random().toString(36).slice(2,5),
     name: name.trim(),
     subjectDecree: true,
     subjectEid: true,
-    contractTypes: []
+    // اگر نوع قرارداد در فیلتر انتخاب شده، هدر فقط برای همان نوع
+    contractTypes: ctFilter ? [ctFilter] : []
   });
   renderDecreeHeaders();
   renderDecreeTable();
@@ -222,14 +224,7 @@ function getDecreeHeadersForEmp(emp) {
   return headers.filter(function(h) { return headerAppliesToContract(h, ct); });
 }
 
-function renderDecreeHeaders() {
-  const box = document.getElementById('decreeHeadersList');
-  if (!box) return;
-  const list = ensureDecreeHeaders();
-  if (!list.length) {
-    box.innerHTML = '<div class="empty" style="padding:12px;">هنوز هدری تعریف نشده.</div>';
-    return;
-  }
+function getKnownCtOptionsForDecree() {
   var ctOptions = [];
   try {
     if (typeof getKnownContractTypes === 'function') ctOptions = getKnownContractTypes();
@@ -246,17 +241,103 @@ function renderDecreeHeaders() {
       { id: 'hourly', name: 'ساعتی' }
     ];
   }
-  box.innerHTML = list.map(function(h) {
+  return ctOptions;
+}
+
+function getDecreeHeaderCtFilterValue() {
+  var el = document.getElementById('decreeHeaderCtFilter');
+  return el ? String(el.value || '').trim() : '';
+}
+
+function ensureDecreeHeaderCtFilterUi() {
+  var box = document.getElementById('decreeHeadersList');
+  if (!box) return;
+  var wrap = document.getElementById('decreeHeaderCtFilterWrap');
+  if (wrap) return;
+  var parent = box.parentElement;
+  if (!parent) return;
+  wrap = document.createElement('div');
+  wrap.id = 'decreeHeaderCtFilterWrap';
+  wrap.style.cssText = 'margin-bottom:10px;';
+  wrap.innerHTML =
+    '<label style="font-size:0.75rem;font-weight:600;color:#0f766e;display:block;margin-bottom:4px;">نوع قرارداد برای مدیریت هدرها</label>' +
+    '<select id="decreeHeaderCtFilter" onchange="onDecreeHeaderCtFilterChange()" style="width:100%;padding:6px 8px;border:1px solid #99f6e4;border-radius:7px;font-family:inherit;font-size:0.82rem;"></select>' +
+    '<p style="font-size:0.68rem;color:#64748b;margin-top:4px;line-height:1.4;">ابتدا نوع قرارداد را انتخاب کنید؛ فقط هدرهای مربوط به همان نوع نمایش داده می‌شوند. با ذخیره حکم، شیت هر کارمند بر اساس نوع قرارداد خودش فیلتر می‌شود.</p>';
+  parent.insertBefore(wrap, box);
+  fillDecreeHeaderCtFilterOptions();
+}
+
+function fillDecreeHeaderCtFilterOptions() {
+  var sel = document.getElementById('decreeHeaderCtFilter');
+  if (!sel) return;
+  var cur = sel.value;
+  var opts = getKnownCtOptionsForDecree();
+  var html = '<option value="">— همه انواع —</option>';
+  opts.forEach(function(o) {
+    var id = o.id || o;
+    var lab = (typeof contractTypeLabel === 'function') ? contractTypeLabel(id) : (o.name || id);
+    html += '<option value="' + String(id).replace(/"/g, '&quot;') + '">' + lab + '</option>';
+  });
+  sel.innerHTML = html;
+  if (cur) sel.value = cur;
+}
+
+function onDecreeHeaderCtFilterChange() {
+  renderDecreeHeaders();
+  try { renderDecreeTable(); } catch (e) {}
+}
+
+function renderDecreeHeaders() {
+  ensureDecreeHeaderCtFilterUi();
+  fillDecreeHeaderCtFilterOptions();
+  const box = document.getElementById('decreeHeadersList');
+  if (!box) return;
+  const listAll = ensureDecreeHeaders();
+  var ctFilter = getDecreeHeaderCtFilterValue();
+  var ctOptions = getKnownCtOptionsForDecree();
+  var list = listAll;
+  if (ctFilter) {
+    list = listAll.filter(function(h) {
+      return headerAppliesToContract(h, ctFilter);
+    });
+  }
+  if (!listAll.length) {
+    box.innerHTML = '<div class="empty" style="padding:12px;">هنوز هدری تعریف نشده. نوع قرارداد را انتخاب کنید و «ایجاد هدر جدید» بزنید.</div>';
+    return;
+  }
+  if (!list.length) {
+    box.innerHTML = '<div class="empty" style="padding:12px;">برای این نوع قرارداد هدری تعریف نشده. با «ایجاد هدر جدید» یک هدر مخصوص همین نوع بسازید یا از حالت «همه انواع» هدر موجود را به این نوع اضافه کنید.</div>';
+    return;
+  }
+  var modeHint = ctFilter
+    ? ('<div style="font-size:0.72rem;color:#0f766e;background:#ecfdf5;border:1px solid #99f6e4;border-radius:6px;padding:6px 8px;margin-bottom:8px;">در حال مدیریت هدرهای نوع: <b>' +
+      ((typeof contractTypeLabel === 'function') ? contractTypeLabel(ctFilter) : ctFilter) +
+      '</b> — تیک «فعال برای این نوع» را برای هر هدر تنظیم کنید.</div>')
+    : '<div style="font-size:0.72rem;color:#64748b;margin-bottom:8px;">حالت همه انواع: قراردادهای مشمول هر هدر را با چک‌باکس مشخص کنید. برای کار ساده‌تر، یک نوع قرارداد از لیست بالا انتخاب کنید.</div>';
+
+  box.innerHTML = modeHint + list.map(function(h) {
     var cts = Array.isArray(h.contractTypes) ? h.contractTypes : [];
-    var ctChecks = ctOptions.map(function(opt) {
-      var id = opt.id || opt;
-      var lab = opt.name || opt.id || opt;
-      var checked = !cts.length || cts.indexOf(id) >= 0;
-      return '<label class="check-label" style="font-size:0.68rem;margin-left:6px;">' +
-        '<input type="checkbox" ' + (checked ? 'checked' : '') +
-        ' onchange="toggleDecreeHeaderContract(\'' + h.id + '\',\'' + String(id).replace(/'/g, '') + '\',this.checked)">' +
-        (typeof contractTypeLabel === 'function' ? contractTypeLabel(id) : lab) + '</label>';
-    }).join('');
+    var body = '';
+    if (ctFilter) {
+      // حالت ساده: فقط فعال/غیرفعال برای نوع انتخاب‌شده
+      var onForCt = !cts.length || cts.indexOf(ctFilter) >= 0;
+      body =
+        '<label class="check-label" style="font-weight:600;"><input type="checkbox" ' + (onForCt ? 'checked' : '') +
+        ' onchange="toggleDecreeHeaderContract(\'' + h.id + '\',\'' + String(ctFilter).replace(/'/g, '') + '\',this.checked)"> فعال برای این نوع قرارداد</label>';
+    } else {
+      var ctChecks = ctOptions.map(function(opt) {
+        var id = opt.id || opt;
+        var lab = opt.name || opt.id || opt;
+        var checked = !cts.length || cts.indexOf(id) >= 0;
+        return '<label class="check-label" style="font-size:0.68rem;margin-left:6px;">' +
+          '<input type="checkbox" ' + (checked ? 'checked' : '') +
+          ' onchange="toggleDecreeHeaderContract(\'' + h.id + '\',\'' + String(id).replace(/'/g, '') + '\',this.checked)">' +
+          (typeof contractTypeLabel === 'function' ? contractTypeLabel(id) : lab) + '</label>';
+      }).join('');
+      body =
+        '<div style="font-size:0.7rem;color:#0f766e;font-weight:600;margin-bottom:4px;">قراردادهای مشمول این هدر (خالی/همه = همه انواع):</div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:4px;">' + ctChecks + '</div>';
+    }
     return '<div style="border:1px solid #ccfbf1;border-radius:8px;padding:8px;margin-bottom:6px;background:#f0fdfa;">' +
       '<div style="font-weight:600;font-size:0.85rem;margin-bottom:4px;">' + h.name +
       ' <button class="btn btn-danger btn-sm" style="float:left;padding:2px 6px;" onclick="removeDecreeHeader(\'' + h.id + '\')">×</button></div>' +
@@ -264,9 +345,7 @@ function renderDecreeHeaders() {
       ' onchange="toggleDecreeFlag(\'' + h.id + '\',\'subjectDecree\',this.checked)"> مشمول حکم</label> ' +
       '<label class="check-label"><input type="checkbox" ' + (h.subjectEid !== false ? 'checked' : '') +
       ' onchange="toggleDecreeFlag(\'' + h.id + '\',\'subjectEid\',this.checked)"> مشمول عیدی/سنوات</label>' +
-      '<div style="margin-top:6px;padding-top:6px;border-top:1px dashed #99f6e4;">' +
-      '<div style="font-size:0.7rem;color:#0f766e;font-weight:600;margin-bottom:4px;">قراردادهای مشمول این هدر (خالی/همه = همه انواع):</div>' +
-      '<div style="display:flex;flex-wrap:wrap;gap:4px;">' + ctChecks + '</div></div></div>';
+      '<div style="margin-top:6px;padding-top:6px;border-top:1px dashed #99f6e4;">' + body + '</div></div>';
   }).join('');
 }
 
@@ -283,9 +362,7 @@ function toggleDecreeHeaderContract(hid, ctId, on) {
   if (!h.contractTypes.length) {
     try {
       var all = [];
-      if (typeof getKnownContractTypes === 'function') {
-        getKnownContractTypes().forEach(function(o) { all.push(o.id || o); });
-      }
+      getKnownCtOptionsForDecree().forEach(function(o) { all.push(o.id || o); });
       document.querySelectorAll('.decree-ct-filter').forEach(function(cb) {
         if (cb.value && all.indexOf(cb.value) < 0) all.push(cb.value);
       });
@@ -299,11 +376,10 @@ function toggleDecreeHeaderContract(hid, ctId, on) {
   // اگر همه انواع انتخاب شدند → خالی بگذار (= همه)
   try {
     var allCts = [];
-    if (typeof getKnownContractTypes === 'function') {
-      getKnownContractTypes().forEach(function(o) { allCts.push(o.id || o); });
-    }
+    getKnownCtOptionsForDecree().forEach(function(o) { allCts.push(o.id || o); });
     if (allCts.length && h.contractTypes.length >= allCts.length) h.contractTypes = [];
   } catch (e2) {}
+  renderDecreeHeaders();
   renderDecreeTable();
   saveToCache();
 }
