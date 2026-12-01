@@ -1110,7 +1110,7 @@ Object.keys(d.vars).forEach(function(vk) {
 if (/punch|تردد/i.test(String(vk))) pNL = Math.max(pNL, Number(d.vars[vk]) || 0);
 });
 }
-if ((typeof isLunchItemName === 'function' ? isLunchItemName(ci.name) : /ناهار|غذا|خوراک|غذایی/.test(String(ci.name||''))) && pNL > 0) qty = Math.max(0, pNL - netDed);
+if ((typeof isLunchItemName === 'function' ? isLunchItemName(ci.name) : /ناهار|غذا|خوراک|غذایی/.test(String(ci.name||''))) && pNL > 0) qty = (d.punchDutyDays != null && Number(d.punchDutyDays) >= 0) ? Number(d.punchDutyDays) : Math.max(0, pNL - netDed);
 else if (workDays > 0) qty = workDays; // workDays از قبل با غیبت کم شده
 else if (pNL > 0) qty = Math.max(0, pNL - netDed);
 }
