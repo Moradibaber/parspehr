@@ -345,26 +345,14 @@ const headers = headersAll.filter(function(h) {
 let decreeSum = 0, eidSum = 0;
 headers.forEach(function(h) {
 var amt = Number(vals[h.id]) || 0;
-if (!(amt > 0)) {
+if (!(amt > 0) && emp) {
+  // حکم فقط از شیت حکم خوانده می‌شود؛ تنها استثنا: حقوق پایه/پایه سنوات که مبلغشان روی کارت تعریف می‌شود
   try {
-    var hnm = _normDecreeName(h.name || h.id);
-    (emp && emp.customItems || []).forEach(function(ci) {
-      if (!ci || !ci.name) return;
-      if (ci.isDeduction || ci.enabled === false) return;
-      var cn = _normDecreeName(ci.name);
-      if (cn === hnm) {
-        var ca = Number(ci.amount) || 0;
-        if (ca > 0) amt = ca;
-      }
-    });
-    // حقوق پایه / سنوات از کارت
-    if (!(amt > 0) && emp) {
-      var hn2 = hnm;
-      if (/^حقوق (و مزد )?پایه/.test(hn2) || hn2 === 'حقوق پایه') {
-        amt = Number(emp.basicSalary) || 0;
-      } else if (/^پایه سنوات/.test(hn2) || hn2 === 'پایه سنوات') {
-        amt = Number(emp.seniorityBase) || 0;
-      }
+    var hn2 = _normDecreeName(h.name || h.id);
+    if (/^حقوق (و مزد )?پایه/.test(hn2) || hn2 === 'حقوق پایه') {
+      amt = Number(emp.basicSalary) || 0;
+    } else if (/^پایه سنوات/.test(hn2) || hn2 === 'پایه سنوات') {
+      amt = Number(emp.seniorityBase) || 0;
     }
   } catch (eFb) {}
 }
@@ -1256,19 +1244,14 @@ try {
   var _dvals = (data.decreeValues && (data.decreeValues[emp.code] || data.decreeValues[String(emp.code)])) || {};
   _hdrs.forEach(function(h) {
     if (!h || h.subjectDecree === false) return;
+    // فقط هدرهای مربوط به نوع قرارداد همین کارمند
+    if (!_headerAppliesToContract(h, emp.contractType)) return;
     var hnm = _normN(h.name || h.id);
     if (!hnm || _have[hnm]) return;
+    // مأموریت روزانه/ساعتی تعدادی است؛ بدون تعداد (روز/ساعت) نباید از حکم وارد فیش شود
+    if ((/ماموریت|مأموریت/.test(hnm)) && (/روزانه|ساعت/.test(hnm))) return;
+    // مبلغ فقط از شیت حکم (بدون خواندن از آیتم‌های کارت)
     var amt = _parseAmt(_dvals[h.id]);
-    if (!(amt > 0)) {
-      (emp.customItems || []).forEach(function(ci) {
-        if (!ci || !ci.name) return;
-        var cn = _normN(ci.name);
-        if (cn === hnm || cn.indexOf(hnm) >= 0 || hnm.indexOf(cn) >= 0) {
-          var ca = _parseAmt(ci.amount);
-          if (ca > 0) amt = ca;
-        }
-      });
-    }
     if (!(amt > 0)) return;
     itemDetails.push({ name: h.name || hnm, amount: Math.round(amt) });
     totalAllow += Math.round(amt);
