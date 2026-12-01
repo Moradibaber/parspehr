@@ -1385,7 +1385,7 @@
           <div style="margin-bottom:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:end;">
             <div class="form-group" style="margin:0;"><label>سال حکم</label><input type="number" id="decreeYear" value="1405" style="width:90px;"></div>
             <button class="btn btn-primary btn-sm" onclick="renderDecreeTable()">بارگذاری کارکنان</button>
-            <button class="btn btn-outline btn-sm" onclick="syncAllCardItemsToDecree(true);renderDecreeTable();saveToCache();alert('مبالغ از کارت کارمند (آیتم‌های هم‌نام با هدر) به شیت حکم منتقل شد.');">همگام‌سازی از کارت</button>
+            <button class="btn btn-outline btn-sm" onclick="syncAllCardItemsToDecree(true,true);renderDecreeTable();saveToCache();alert('مبالغ از کارت کارمند (آیتم‌های هم‌نام با هدر) به شیت حکم منتقل شد.');">همگام‌سازی از کارت</button>
             <button class="btn btn-warning btn-sm" onclick="openDecreeSyncPicker('transfer')">انتقال انتخابی از کارکنان و مزایا</button>
             <button class="btn btn-success btn-sm" onclick="saveDecree()">ذخیره حکم</button>
           </div>
@@ -7863,7 +7863,7 @@ async function applyDecreeTransferSelected(selectedNames) {
   getActiveEmployees().forEach(function(emp) {
     if (!data.decreeValues[emp.code]) data.decreeValues[emp.code] = {};
   });
-  try { if (typeof syncAllCardItemsToDecree === 'function') syncAllCardItemsToDecree(); } catch (eD) {}
+  try { if (typeof syncAllCardItemsToDecree === 'function') syncAllCardItemsToDecree(false, true); } catch (eD) {}
   const out = await callCalcServer('decreeAmounts', {
     year: year, selectedNames: selectedNames, employees: getActiveEmployees(), allowances: data.allowances || []
   });
@@ -7875,7 +7875,7 @@ async function applyDecreeTransferSelected(selectedNames) {
     filled++;
   });
   // پر کردن از کارت برای آیتم‌هایی که سرور مقدار نداد (مثلاً فقط روی کارت سفارشی)
-  try { syncAllCardItemsToDecree(true); } catch (e2) {}
+  try { syncAllCardItemsToDecree(true, true); } catch (e2) {}
 
   renderDecreeHeaders();
   renderDecreeTable();
@@ -8000,10 +8000,12 @@ function fillDecreeHeaderCtFilterOptions() {
     html += '<option value="' + String(id).replace(/"/g, '&quot;') + '">' + lab + '</option>';
   });
   sel.innerHTML = html;
+  if (!cur && data.settings && data.settings.decreeHeaderCtSel) cur = data.settings.decreeHeaderCtSel;
   if (cur) sel.value = cur;
 }
 
 function onDecreeHeaderCtFilterChange() {
+  try { if (data.settings) { data.settings.decreeHeaderCtSel = getDecreeHeaderCtFilterValue(); saveToCache(); } } catch (eSel) {}
   renderDecreeHeaders();
   try { renderDecreeTable(); } catch (e) {}
 }
@@ -8113,19 +8115,9 @@ function getDecreeEmpTotals(code) {
   headers.forEach(function(h) {
     var amt = Number(vals[h.id]) || 0;
     if (!(amt > 0) && emp) {
-      // fallback از آیتم سفارشی کارت با نام یکسان
+      // حکم فقط از شیت حکم خوانده می‌شود؛ تنها استثنا: حقوق پایه/پایه سنوات که روی کارت تعریف می‌شوند
       try {
-        var hn = normDecreeName(h.name || h.id);
-        (emp.customItems || []).forEach(function(ci) {
-          if (!ci || !ci.name) return;
-          if (ci.isDeduction || ci.enabled === false) return;
-          if (normDecreeName(ci.name) === hn) {
-            var a = Number(ci.amount) || 0;
-            if (a > 0) amt = a;
-          }
-        });
-        // حقوق پایه / سنوات
-        if (!(amt > 0) && isDecreeBasicHeader(h) && emp.basicSalary != null) amt = Number(emp.basicSalary) || 0;
+        if (isDecreeBasicHeader(h) && emp.basicSalary != null) amt = Number(emp.basicSalary) || 0;
         if (!(amt > 0) && isDecreeSeniorityHeader(h) && emp.seniorityBase != null) amt = Number(emp.seniorityBase) || 0;
       } catch (eFb) {}
     }
@@ -8155,7 +8147,7 @@ function isDecreeSeniorityHeader(h) {
  * - همه آیتم‌های سفارشی فعال با مبلغ > 0 که نامشان با یک هدر حکم یکی است
  * forceOverwrite: اگر true باشد حتی مقادیر قبلی حکم را از کارت بازنویسی می‌کند
  */
-function syncCardSalaryToDecree(emp, forceOverwrite) {
+function syncCardSalaryToDecree(emp, forceOverwrite, includeItems) {
   if (!emp || emp.code == null) return;
   if (!data.decreeValues) data.decreeValues = {};
   var code = String(emp.code);
@@ -8172,7 +8164,8 @@ function syncCardSalaryToDecree(emp, forceOverwrite) {
     }
   });
 
-  // آیتم‌های سفارشی کارت → هدرهای هم‌نام
+  // آیتم‌های سفارشی کارت → هدرهای هم‌نام (فقط با درخواست صریح کاربر؛ نه به‌صورت خودکار)
+  if (includeItems !== true) return;
   (emp.customItems || []).forEach(function(ci) {
     if (!ci || !ci.name) return;
     if (ci.isDeduction || ci.enabled === false || String(ci.enabled || '').trim() === 'غیرفعال') return;
@@ -8211,10 +8204,10 @@ function syncDecreeSalaryToCard(code) {
 function syncAllCardSalaryToDecree() {
   (data.employees || []).forEach(function(emp) { try { syncCardSalaryToDecree(emp); } catch (e) {} });
 }
-function syncAllCardItemsToDecree(forceOverwrite) {
+function syncAllCardItemsToDecree(forceOverwrite, includeItems) {
   (data.employees || []).forEach(function(emp) {
     if (!emp || emp.status === 'inactive') return;
-    try { syncCardSalaryToDecree(emp, !!forceOverwrite); } catch (e) {}
+    try { syncCardSalaryToDecree(emp, !!forceOverwrite, includeItems === true); } catch (e) {}
   });
 }
 
@@ -8237,7 +8230,7 @@ function renderDecreeTable() {
     wrap.innerHTML = '<div class="empty">هدری برای قرارداد(های) انتخاب‌شده تعریف نشده. از پنل «هدرهای حکم» هدر اضافه کنید یا قراردادهای هدر را تنظیم کنید.</div>';
     return;
   }
-  // همگام‌سازی خودکار کارت → حکم (پایه + سفارشی‌های هم‌نام با هدر)
+  // فقط حقوق پایه/پایه سنوات از کارت همگام می‌شود؛ بقیه هدرها فقط از شیت حکم
   try { syncAllCardItemsToDecree(false); } catch (eSync) {}
 
   let head = '<tr><th>کد</th><th>نام</th><th>نوع قرارداد</th><th>تاریخ استخدام</th>';
@@ -8257,17 +8250,6 @@ function renderDecreeTable() {
       var v = vals[h.id] != null ? vals[h.id] : 0;
       if (isDecreeBasicHeader(h) && emp.basicSalary != null && emp.basicSalary !== '') v = Number(emp.basicSalary) || 0;
       if (isDecreeSeniorityHeader(h) && emp.seniorityBase != null && emp.seniorityBase !== '') v = Number(emp.seniorityBase) || 0;
-      // اگر هنوز صفر است، از کارت سفارشی بگیر
-      if (!(Number(v) > 0)) {
-        var hn = normDecreeName(h.name || h.id);
-        (emp.customItems || []).forEach(function(ci) {
-          if (!ci || !ci.name || ci.isDeduction || ci.enabled === false) return;
-          if (normDecreeName(ci.name) === hn) {
-            var a = Number(ci.amount) || 0;
-            if (a > 0) v = a;
-          }
-        });
-      }
       vals[h.id] = v;
     });
     const tots = getDecreeEmpTotals(emp.code);
@@ -8279,14 +8261,25 @@ function renderDecreeTable() {
         return;
       }
       var v = vals[h.id] != null ? vals[h.id] : 0;
-      cells += '<td style="text-align:left;padding:6px 8px;' + (!(Number(v) > 0) ? 'color:#94a3b8;' : '') + '">' + formatNumber(v) + '</td>';
+      var _isCardField = (isDecreeBasicHeader(h) || isDecreeSeniorityHeader(h));
+      cells += '<td style="padding:3px 4px;"><input type="text" inputmode="numeric" dir="ltr" value="' + (Number(v) > 0 ? formatNumber(v) : '') + '" placeholder="0" ' +
+        'style="width:110px;padding:5px 6px;border:1px solid ' + (_isCardField ? '#e2e8f0' : '#99f6e4') + ';border-radius:6px;text-align:left;font-family:inherit;' + (_isCardField ? 'background:#f8fafc;' : '') + '" ' +
+        (_isCardField ? 'title="از کارت کارمند خوانده می‌شود" ' : '') +
+        'onchange="onDecreeCellChange(\'' + String(emp.code).replace(/'/g, '') + '\',\'' + String(h.id).replace(/'/g, '') + '\',this)"></td>';
     });
     cells += '<td style="font-weight:700;color:#0f766e;">' + formatNumber(tots.decreeSum) + '</td>';
     cells += '<td style="font-weight:700;color:#16a34a;">' + formatNumber(tots.eidSum) + '</td>';
     return '<tr>' + cells + '</tr>';
   }).join('');
   wrap.innerHTML = '<table><thead>' + head + '</thead><tbody>' + body + '</tbody></table>' +
-    '<p style="font-size:0.72rem;color:#64748b;margin-top:8px;">جمع حکم فقط از هدرهای مشمولِ قرارداد همان کارمند با مبلغ غیرصفر محاسبه می‌شود. مقادیر از کارت کارمند (آیتم‌های سفارشی هم‌نام با هدر) به‌صورت خودکار پر می‌شوند. ستون «—» یعنی این هدر برای نوع قرارداد آن نفر تعریف نشده است.</p>';
+    '<p style="font-size:0.72rem;color:#64748b;margin-top:8px;">جمع حکم فقط از هدرهای مشمولِ قرارداد همان کارمند با مبلغ غیرصفر محاسبه می‌شود. مبالغ را همین‌جا وارد کنید و «ذخیره حکم» بزنید؛ حکم هر نفر فقط از هدرهای نوع قرارداد خودش (تیک‌خورده و با مبلغ بیشتر از صفر) ساخته می‌شود و از آیتم‌های کارت خوانده نمی‌شود. فقط حقوق پایه و پایه سنوات از کارت می‌آیند. ستون «—» یعنی این هدر برای نوع قرارداد آن نفر فعال نیست. دکمه «همگام‌سازی از کارت» فقط در صورت درخواست شما مبالغ هم‌نام را کپی می‌کند.</p>';
+}
+function onDecreeCellChange(code, hid, inp) {
+  var raw = String(inp.value || '').replace(/[۰-۹]/g, function(d) { return '0123456789'['۰۱۲۳۴۵۶۷۸۹'.indexOf(d)]; }).replace(/[٬,،\s]/g, '');
+  var n = Number(raw);
+  if (!isFinite(n) || n < 0) n = 0;
+  inp.value = n > 0 ? formatNumber(n) : '';
+  setDecreeValue(code, hid, n);
 }
 function setDecreeValue(code, hid, val) {
   if (!data.decreeValues[code]) data.decreeValues[code] = {};
@@ -8310,7 +8303,6 @@ function setDecreeValue(code, hid, val) {
 function saveDecree() {
   if (!requireRole(['admin','operator'], 'ابتدا وارد شوید.')) return;
   try {
-    syncAllCardItemsToDecree(false);
     Object.keys(data.decreeValues || {}).forEach(function(code) {
       try { syncDecreeSalaryToCard(code); } catch (e2) {}
     });
@@ -8318,7 +8310,7 @@ function saveDecree() {
   addChangeLog('حکم', document.getElementById('decreeYear').value, 'ذخیره شیت حکم');
   saveToCache();
   try { if (typeof renderEmployees === 'function') renderEmployees(); } catch (eR) {}
-  alert('حکم ذخیره شد. حقوق پایه، پایه سنوات و آیتم‌های هم‌نام کارت با حکم همگام شد.');
+  alert('حکم ذخیره شد. هر کارمند بر اساس هدرهای نوع قرارداد خودش حکم می‌گیرد.');
 }
 
 /* ========== عیدی و سنوات ========== */
