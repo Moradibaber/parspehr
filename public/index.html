@@ -11641,6 +11641,8 @@ function countExpected(emp, row, F, M) {
     if (!v || v.unit === 'hour') return;
     var useFlat0 = (v.deductQtyFlat !== undefined) ? !!v.deductQtyFlat : !!v.deductCounts;
     if (useFlat0) return;
+    // هم‌سو با سرور: روز نوبت/کارکرد/ساعتی/مأموریت روزانه و انواع مرخصی (مثل «مرخصی تولد فرزند») تردد حساب نمی‌شوند
+    if (/کارکرد|نوبت|ساعت|مأموریت\s*روزانه|ماموریت\s*روزانه|^مرخصی/.test(String(v.name || '').trim().replace(/^تعداد\s+/, ''))) return;
     var fromQty0 = qtyByName(v.name);
     put(v.name, fromQty0 > 0 ? fromQty0 : mvNum((row.vars || {})[v.id]));
   });
