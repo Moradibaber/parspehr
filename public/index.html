@@ -5746,6 +5746,8 @@ function saveEmployee(e) {
   closeEmployeeModal();
   renderEmployees();
   renderInactive();
+  // اگر ورود داده باز است، سلول‌های تعداد این کارمند (فعال/غیرفعال بودن آیتم) همان لحظه به‌روز شود
+  try { if (typeof refreshCountCells === 'function') refreshCountCells(editId || (emp && emp.code)); } catch (eRc) {}
 }
 
 function renderEmployees() {
@@ -11647,20 +11649,13 @@ function countExpected(emp, row, F, M) {
     // قانون: min( کارکرد خالص ، تردد + آیتم‌های بدون تیک )
     usedPunch = true;
     var pn = (isFinite(punchN) && punchN > 0) ? punchN : 0;
-    var dedFlat = Math.max(0, mvNum(row.absenceDays));
-    if (rules.leaveDaysFlat) dedFlat += mvNum(row.leaveDays);
+    // فقط تردد روزهای موظفی (بدون پنجشنبه/جمعه/تعطیل) — اگر سرور محاسبه کرده باشد
+    if (row.punchDutyDays != null && isFinite(Number(row.punchDutyDays))) pn = Math.max(0, Number(row.punchDutyDays));
+    // غیبت و مرخصی تیک‌دار دوباره کم نمی‌شوند (روزهایشان تردد ندارد)؛ فقط ساعتی/مأموریت (در صورت تیک) کم می‌شود
+    var dedFlat = 0;
     if (rules.hourlyLeaveFlat) dedFlat += mvNum(row.hourlyLeave) / H;
     if (rules.missionDaysFlat) dedFlat += mvNum(row.missionDays);
-    getMonthlyVars(true).forEach(function(v) {
-      if (!v) return;
-      var uf = (v.deductQtyFlat !== undefined) ? !!v.deductQtyFlat : !!v.deductCounts;
-      if (!uf) return;
-      var fq = qtyByName(v.name), fv = mvNum((row.vars || {})[v.id]);
-      var vv = fq > 0 ? fq : fv;
-      if (v.unit === 'hour') vv = vv / H;
-      dedFlat += vv;
-    });
-    total = Math.min(F - dedFlat, pn + added);
+    total = Math.min(F, pn + added - dedFlat);
     if (dedFlat > 0) parts.push('کسر تیک‌دار/غیبت (−' + mvFmt(dedFlat) + ')');
     if (pn > 0) parts.push('تردد ' + mvFmt(pn));
     addParts.forEach(function(x) { parts.push(x); });
@@ -11823,6 +11818,16 @@ function refreshCountCells(code) {
     cells[i].title = v.title;
     var inp = cells[i].querySelector('input');
     if (inp && (document.activeElement !== inp || String(inp.value).trim() === '')) inp.value = v.value;
+    // فعال/غیرفعال شدن آیتم در کارت: قفل (disabled) و رنگ خاکستری هم باید همراه آن عوض شود
+    if (inp) {
+      if (v.inactive) {
+        inp.disabled = true;
+        inp.style.background = '#f1f5f9'; inp.style.color = '#94a3b8'; inp.style.cursor = 'not-allowed';
+      } else {
+        inp.disabled = false;
+        inp.style.background = ''; inp.style.color = ''; inp.style.cursor = '';
+      }
+    }
     var note = cells[i].querySelector('.qnote');
     if (note) {
       note.textContent = v.note ? v.note + ' — اعمال' : '';
