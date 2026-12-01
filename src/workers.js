@@ -5469,6 +5469,7 @@ function countQtyFlatEarnDays(obj, year, month, code) {
   var earn = 0;
   var abs = 0;
   var tickedOnly = 0;
+  var punchDuty = 0; // روزهای موظفی (بدون پنجشنبه/جمعه/تعطیل) که تردد دارند
   for (var d2 = fromD; d2 <= toD; d2++) {
     // فقط روزهای موظفی (کاری) در سقف تعداد خالص
     var nonWork = false;
@@ -5478,7 +5479,7 @@ function countQtyFlatEarnDays(obj, year, month, code) {
     if (!f) { abs++; continue; }
     // اولویت: تیک «کسر از تعداد خالص» بر همه‌چیز غالب است (حتی اگر پانچ داشته باشد)
     // سپس پانچ یا پوشش بدون‌تیک → مشمول ناهار؛ وگرنه غیبت
-    if (f.punch) { earn++; continue; }
+    if (f.punch) { earn++; punchDuty++; continue; }
     if (f.ticked) { tickedOnly++; continue; }
     if (f.unticked) { earn++; continue; }
     abs++;
@@ -5487,7 +5488,8 @@ function countQtyFlatEarnDays(obj, year, month, code) {
   return {
     earnDays: Math.max(0, earn),
     absenceDays: Math.max(0, abs),
-    tickedDays: Math.max(0, tickedOnly)
+    tickedDays: Math.max(0, tickedOnly),
+    punchDutyDays: Math.max(0, punchDuty)
   };
 }
 
@@ -5714,6 +5716,7 @@ function applyAbsenceToQtyFlatItems(obj, year, month, code, row) {
     var info = countQtyFlatEarnDays(obj, year, month, code) || {};
     // earnDays = روزهایی که پانچ یا پوشش بدون‌تیک دارند
     if (info.earnDays != null) earnDays = Number(info.earnDays) || 0;
+    if (info.punchDutyDays != null) row.punchDutyDays = Number(info.punchDutyDays) || 0;
     // tickedDays را برای گزارش نگه دار
     if (!(deduct > 0) && info.tickedDays != null) {
       var t2 = Number(info.tickedDays) || 0;
@@ -5821,9 +5824,12 @@ function applyAbsenceToQtyFlatItems(obj, year, month, code, row) {
   }
   row.untickedAddDays = Math.round(unticked * 100) / 100;
   var baseQty;
+  var _usePunchBranch = false;
   if ((Number(punchDays) || 0) > 0 || unticked > 0) {
-    baseQty = (Number(punchDays) || 0) + unticked;
-    if (leaveTicked || leaveFlatRule) baseQty -= Math.max(0, Number(row.leaveDays) || 0);
+    _usePunchBranch = true;
+    // فقط تردد روزهای موظفی (پنجشنبه/جمعه/تعطیل شمرده نمی‌شود)؛ روز مرخصی/غیبت تردد ندارد پس خودبه‌خود کسر شده است
+    var _pd = (row.punchDutyDays != null) ? Number(row.punchDutyDays) : (Number(punchDays) || 0);
+    baseQty = (_pd || 0) + unticked;
     if (hourlyFlatRule) baseQty -= (Number(row.hourlyLeave) || 0) / 7.33;
     if (missionFlatRule) baseQty -= Math.max(0, Number(row.missionDays) || 0);
   } else {
@@ -5831,7 +5837,12 @@ function applyAbsenceToQtyFlatItems(obj, year, month, code, row) {
     baseQty = Math.min(Number(row.workDays) || 0, ceiling, ceiling - Math.max(0, absence)) - deduct;
     if (hourlyFlatRule) baseQty -= (Number(row.hourlyLeave) || 0) / 7.33;
   }
-  finalQty = Math.max(0, Math.round(Math.min(ceiling - Math.max(0, deduct) - Math.max(0, absence), baseQty) * 100) / 100);
+  if (_usePunchBranch) {
+    // سقف = کارکرد خالص؛ غیبت و مرخصی تیک‌دار دوباره کم نمی‌شوند (روزهایشان تردد ندارد)
+    finalQty = Math.max(0, Math.round(Math.min(ceiling, baseQty) * 100) / 100);
+  } else {
+    finalQty = Math.max(0, Math.round(Math.min(ceiling - Math.max(0, deduct) - Math.max(0, absence), baseQty) * 100) / 100);
+  }
 
   if (!row.qtyAuto || typeof row.qtyAuto !== 'object') row.qtyAuto = {};
   Object.keys(names).forEach(function (k) {
@@ -8382,6 +8393,7 @@ async function handleAdminTimesheet(request, who, env) {
             absenceDays: Number(row.absenceDays) || 0,
             netDeductionDays: Number(row.netDeductionDays) || 0,
             punchDays: Number(row.punchDays) || 0,
+            punchDutyDays: (row.punchDutyDays != null) ? (Number(row.punchDutyDays) || 0) : undefined,
             qty: (row.qty && typeof row.qty === 'object') ? Object.assign({}, row.qty) : {},
             qtyAuto: (row.qtyAuto && typeof row.qtyAuto === 'object') ? Object.assign({}, row.qtyAuto) : {},
             diag: row._pspDiag || (typeof diag !== 'undefined' ? diag : null) || null,
