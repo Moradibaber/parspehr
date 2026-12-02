@@ -5808,14 +5808,23 @@ function saveEmployee(e) {
       else if (k === 'priorExpD' && _loc.d != null && _loc.d !== '') v = String(_loc.d);
       if (v != null) emp[k] = v;
     });
+    // اگر هنوز خالی است از localStorage/extras نگه دار — هرگز با undefined پاک نشود
+    try {
+      ['priorExpY','priorExpM','priorExpD'].forEach(function(k) {
+        if (emp[k] == null || emp[k] === '') {
+          if (old && old[k] != null && String(old[k]).trim() !== '') emp[k] = old[k];
+          else if (_exPer[k] != null && String(_exPer[k]).trim() !== '') emp[k] = _exPer[k];
+        }
+      });
+    } catch (eKeep) {}
     try {
       if (!data.employeeExtras) data.employeeExtras = {};
       if (!data.employeeExtras[_codeSave]) data.employeeExtras[_codeSave] = {};
       var p0 = data.employeeExtras[_codeSave].personal || {};
       data.employeeExtras[_codeSave].personal = Object.assign({}, p0, {
-        priorExpY: emp.priorExpY || p0.priorExpY || '',
-        priorExpM: emp.priorExpM || p0.priorExpM || '',
-        priorExpD: emp.priorExpD || p0.priorExpD || ''
+        priorExpY: (emp.priorExpY != null && emp.priorExpY !== '') ? emp.priorExpY : (p0.priorExpY || ''),
+        priorExpM: (emp.priorExpM != null && emp.priorExpM !== '') ? emp.priorExpM : (p0.priorExpM || ''),
+        priorExpD: (emp.priorExpD != null && emp.priorExpD !== '') ? emp.priorExpD : (p0.priorExpD || '')
       });
       if (emp.priorExpY != null || emp.priorExpM != null || emp.priorExpD != null) {
         localStorage.setItem('pspSenPrior_'+_codeSave, JSON.stringify({
@@ -13876,7 +13885,7 @@ function pspLeavePolicyVisibilitySync() {
 }
 document.addEventListener('click', function() { setTimeout(pspLeavePolicyVisibilitySync, 30); setTimeout(pspLeavePolicyVisibilitySync, 250); }, true);
 setInterval(pspLeavePolicyVisibilitySync, 800);
-window.__pspIndexVer = '2026-12-01-lp2';
+window.__pspIndexVer = '2026-12-02-prior1';
 // نمایش mount با کلیک تب کارکرد
 document.addEventListener('click', function(ev) {
   try {
