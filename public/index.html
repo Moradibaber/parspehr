@@ -13649,6 +13649,17 @@ function ensureLeavePolicyInPortal() {
       if (activePanel && activePanel.id === 'panel-portalatt') show = true;
     } catch (eS) {}
 
+    // سیاست مرخصی فقط زیرتب «انواع مرخصی/مأموریت» دیده شود (نه در همهٔ زیرتب‌های کارکرد)
+    var subHide = false;
+    try {
+      var subBar = document.getElementById('pspSubTabs');
+      if (subBar) {
+        var actSub = subBar.querySelector('.psp-subtab.active');
+        if (actSub && actSub.getAttribute('data-sub') !== 'types') subHide = true;
+      }
+    } catch (eSub) {}
+    if (subHide) show = false;
+
     if (mount) {
       if (show) {
         mount.style.display = 'block';
@@ -13662,7 +13673,7 @@ function ensureLeavePolicyInPortal() {
             if (b.id === 'pspPortalTabBtn' || b.getAttribute('data-tab') === 'portalatt' || /کارکرد/.test(t)) anyPortal = true;
           });
         } catch (e2) {}
-        if (anyPortal) {
+        if (anyPortal && !subHide) {
           mount.style.display = 'block';
           mount.classList.add('active');
         } else {
@@ -13673,10 +13684,35 @@ function ensureLeavePolicyInPortal() {
     }
   } catch (e) {}
 }
+// اجرای سختگیرانه: وقتی زیرتب فعالِ کارکرد «انواع مرخصی/مأموریت» نیست، سیاست مرخصی حتماً پنهان بماند
+function pspLeavePolicyVisibilitySync() {
+  try {
+    var m = document.getElementById('leavePolicyMount');
+    var bar = document.getElementById('pspSubTabs');
+    if (!m || !bar) return;
+    var act = bar.querySelector('.psp-subtab.active');
+    var onTypes = false;
+    if (act) onTypes = act.getAttribute('data-sub') === 'types';
+    else {
+      var tp = document.getElementById('pspSub-types');
+      onTypes = !!(tp && tp.style.display !== 'none');
+    }
+    if (!onTypes) {
+      m.style.setProperty('display', 'none', 'important');
+      m.classList.remove('active');
+    } else if (m.style.display === 'none') {
+      var pp = document.getElementById('panel-portalatt');
+      if (pp && pp.classList.contains('active')) { m.style.removeProperty('display'); m.style.display = 'block'; m.classList.add('active'); }
+    }
+  } catch (eVis) {}
+}
+document.addEventListener('click', function() { setTimeout(pspLeavePolicyVisibilitySync, 30); setTimeout(pspLeavePolicyVisibilitySync, 250); }, true);
+setInterval(pspLeavePolicyVisibilitySync, 800);
+window.__pspIndexVer = '2026-12-01-lp2';
 // نمایش mount با کلیک تب کارکرد
 document.addEventListener('click', function(ev) {
   try {
-    var b = ev.target && ev.target.closest && ev.target.closest('.tab-btn, [data-tab], [role="tab"]');
+    var b = ev.target && ev.target.closest && ev.target.closest('.tab-btn, [data-tab], [role="tab"], .psp-subtab');
     if (!b) return;
     setTimeout(ensureLeavePolicyInPortal, 50);
     setTimeout(ensureLeavePolicyInPortal, 300);
