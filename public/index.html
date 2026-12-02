@@ -1734,6 +1734,18 @@
         <button type="button" class="btn btn-outline btn-sm" onclick="resetOperatorPermsDefault()">پیش‌فرض روی فرم</button>
       </div>
       <div id="permSaveMsg" style="margin-top:8px;font-size:0.82rem;color:#0f766e;"></div>
+
+      <div class="section-title" style="font-size:0.95rem;margin-top:26px;">دسترسی‌ها به تفکیک اپراتور (برای هر آیتم، کدام اپراتورها دسترسی دارند)</div>
+      <p style="font-size:0.78rem;color:#64748b;margin-bottom:8px;">
+        هر ردیف یک قابلیت است و هر ستون یک اپراتور: تیک = دسترسی دارد، بدون تیک = دسترسی ندارد.
+        با دکمهٔ «همه/هیچ» کنار هر ردیف یا بالای هر ستون می‌توانید یکجا تغییر دهید. ادمین‌ها همیشه دسترسی کامل دارند و در این جدول نیستند.
+      </p>
+      <div id="permItemOpMatrix" style="overflow:auto;max-height:560px;border:1px solid #ccfbf1;border-radius:10px;"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
+        <button type="button" class="btn btn-success" onclick="savePermItemOpMatrix()">ذخیره دسترسی‌ها (جدول اپراتورها)</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="renderPermItemOpMatrix()">بازگرداندن به مقدار ذخیره‌شده</button>
+      </div>
+      <div id="permIoMsg" style="margin-top:8px;font-size:0.82rem;color:#0f766e;"></div>
     </div>
   </div>
 
@@ -2379,6 +2391,91 @@ function renderPermMatrixForSelection() {
   box.innerHTML = html;
 }
 
+
+/** جدول «آیتم × اپراتور»: برای هر قابلیت مشخص می‌کند کدام اپراتورها دسترسی دارند (تیک = دارد) */
+function permIoOperators() {
+  var list = data.settings.operators || [];
+  var sys = getSysAccounts();
+  var ops = [{ id: 'sys_op', name: (sys.legacyOp.displayName || 'اپراتور پیش‌فرض'), perms: getLegacyOpPerms(), active: sys.legacyOp.active !== false }];
+  list.forEach(function(a, i) {
+    if (!a || (a.role || 'operator') === 'admin') return;
+    ops.push({ id: String(i), name: a.displayName || a.username || ('#' + i), perms: getAccountPerms(a), active: a.active !== false });
+  });
+  return ops;
+}
+function renderPermItemOpMatrix() {
+  var host = document.getElementById('permItemOpMatrix');
+  if (!host) return;
+  if (!isAdmin()) { host.innerHTML = ''; return; }
+  var ops = permIoOperators();
+  var head = '<tr><th style="position:sticky;top:0;right:0;z-index:3;background:#ecfdf5;min-width:260px;">قابلیت</th>' +
+    ops.map(function(o) {
+      return '<th style="position:sticky;top:0;z-index:2;background:#ecfdf5;min-width:96px;text-align:center;font-size:0.74rem;">' +
+        o.name + (o.active ? '' : ' <span style="color:#dc2626;">(غیرفعال)</span>') +
+        '<div style="margin-top:3px;display:flex;gap:3px;justify-content:center;">' +
+        '<button type="button" class="btn btn-outline btn-sm" style="padding:1px 6px;font-size:0.65rem;" onclick="permIoSetCol(\'' + o.id + '\',true)">همه</button>' +
+        '<button type="button" class="btn btn-outline btn-sm" style="padding:1px 6px;font-size:0.65rem;" onclick="permIoSetCol(\'' + o.id + '\',false)">هیچ</button></div></th>';
+    }).join('') +
+    '<th style="position:sticky;top:0;z-index:2;background:#ecfdf5;min-width:90px;text-align:center;font-size:0.74rem;">کل ردیف</th></tr>';
+  var body = '';
+  OPERATOR_PERM_DEFS.forEach(function(g) {
+    body += '<tr><td colspan="' + (ops.length + 2) + '" style="background:#f0fdfa;font-weight:800;color:#0f766e;font-size:0.8rem;">' + g.group + '</td></tr>';
+    g.items.forEach(function(it) {
+      body += '<tr><td style="position:sticky;right:0;background:#fff;font-size:0.78rem;line-height:1.35;">' + it.label + '</td>' +
+        ops.map(function(o) {
+          return '<td style="text-align:center;"><input type="checkbox" class="perm-io-cb" data-op="' + o.id + '" data-perm="' + it.key + '"' + (o.perms[it.key] ? ' checked' : '') + '></td>';
+        }).join('') +
+        '<td style="text-align:center;white-space:nowrap;">' +
+        '<button type="button" class="btn btn-outline btn-sm" style="padding:1px 6px;font-size:0.65rem;" onclick="permIoSetRow(\'' + it.key + '\',true)">همه</button> ' +
+        '<button type="button" class="btn btn-outline btn-sm" style="padding:1px 6px;font-size:0.65rem;" onclick="permIoSetRow(\'' + it.key + '\',false)">هیچ</button></td></tr>';
+    });
+  });
+  host.innerHTML = '<table style="min-width:520px;"><thead>' + head + '</thead><tbody>' + body + '</tbody></table>';
+  var msg = document.getElementById('permIoMsg');
+  if (msg) msg.textContent = ops.length > 1 || ops.length === 1 ? '' : 'اپراتوری تعریف نشده است.';
+}
+function permIoSetRow(key, on) {
+  document.querySelectorAll('.perm-io-cb[data-perm="' + key + '"]').forEach(function(cb) { cb.checked = !!on; });
+}
+function permIoSetCol(opId, on) {
+  document.querySelectorAll('.perm-io-cb[data-op="' + opId + '"]').forEach(function(cb) { cb.checked = !!on; });
+}
+function savePermItemOpMatrix() {
+  if (!requireRole(['admin'], 'فقط ادمین.')) return;
+  var cbs = document.querySelectorAll('.perm-io-cb');
+  if (!cbs.length) { alert('جدول دسترسی خالی است.'); return; }
+  var byOp = {};
+  cbs.forEach(function(cb) {
+    var id = cb.getAttribute('data-op');
+    if (!byOp[id]) byOp[id] = {};
+    byOp[id][cb.getAttribute('data-perm')] = !!cb.checked;
+  });
+  var list = data.settings.operators || [];
+  var sys = getSysAccounts();
+  var n = 0;
+  Object.keys(byOp).forEach(function(id) {
+    if (id === 'sys_op') {
+      sys.legacyOp.permissions = Object.assign({}, getLegacyOpPerms(), byOp[id]);
+      data.settings.operatorPermissions = Object.assign({}, sys.legacyOp.permissions);
+      n++;
+    } else {
+      var a = list[Number(id)];
+      if (!a || (a.role || 'operator') === 'admin') return;
+      a.permissions = Object.assign({}, getAccountPerms(a), byOp[id]);
+      n++;
+    }
+  });
+  saveToCache();
+  try { addChangeLog('دسترسی کاربر', '-', 'ذخیره جدول دسترسی اپراتورها (' + n + ' حساب)'); } catch (e) {}
+  var msg = document.getElementById('permIoMsg');
+  var t = 'ذخیره شد — دسترسی ' + n + ' اپراتور به‌روز شد.';
+  if (msg) msg.textContent = t;
+  alert(t);
+  try { renderOperatorAccounts(); } catch (e2) {}
+  try { renderPermMatrixForSelection(); } catch (e3) {}
+  renderPermItemOpMatrix();
+}
+
 function renderPermissionsPanel() {
   if (!isAdmin()) {
     var box = document.getElementById('permMatrixBox');
@@ -2398,6 +2495,7 @@ function renderPermissionsPanel() {
   }
   renderOperatorAccounts();
   renderPermMatrixForSelection();
+  try { renderPermItemOpMatrix(); } catch (ePio) {}
 }
 
 function setAllOperatorPerms(on) {
@@ -2462,6 +2560,7 @@ function saveOperatorPermissions() {
   alert(t);
   renderOperatorAccounts();
   renderPermMatrixForSelection();
+  try { renderPermItemOpMatrix(); } catch (ePio2) {}
 }
 
 function renderOperatorAccounts() {
@@ -7528,6 +7627,74 @@ function drawBarChart(containerId, items, valueKey, labelKey, color) {
   el.innerHTML = bars;
 }
 
+
+/** داشبورد: مقایسهٔ مبلغ حکم، ناخالص و خالص این ماه با ناخالص/خالص ماه قبل (به تفکیک نفر) */
+function renderDashCompare(rows, year, month) {
+  var host = document.getElementById('dashCompareCard');
+  if (!host) {
+    var cardsEl = document.getElementById('dashSummaryCards');
+    if (!cardsEl) return;
+    host = document.createElement('div');
+    host.id = 'dashCompareCard';
+    host.className = 'card';
+    host.style.cssText = 'margin:0 0 16px;padding:14px;';
+    cardsEl.insertAdjacentElement('afterend', host);
+  }
+  if (!rows || !rows.length) { host.innerHTML = ''; return; }
+  var mNames = ['', 'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
+  var py = year, pm = month - 1;
+  if (pm < 1) { pm = 12; py = year - 1; }
+  var prevRows = (data.payrolls && data.payrolls[py + '-' + pm]) || [];
+  var prevMap = {};
+  prevRows.forEach(function(r) { prevMap[String(r.code)] = r; });
+  function diffCell(cur, prev, hasPrev) {
+    if (!hasPrev) return '<td style="color:#94a3b8;">—</td>';
+    var d = (Number(cur) || 0) - (Number(prev) || 0);
+    var color = d > 0 ? '#16a34a' : (d < 0 ? '#dc2626' : '#64748b');
+    var sign = d > 0 ? '+' : (d < 0 ? '−' : '');
+    return '<td style="font-weight:700;color:' + color + ';">' + sign + formatNumber(Math.abs(d)) + '</td>';
+  }
+  var tot = { dec: 0, g: 0, n: 0, pg: 0, pn: 0, cntPrev: 0 };
+  var body = rows.map(function(r) {
+    var emp = (data.employees || []).find(function(e) { return String(e.code) === String(r.code); }) || {};
+    var dec = 0;
+    try { dec = getDecreeEmpTotals(r.code).decreeSum || 0; } catch (e1) {}
+    var p = prevMap[String(r.code)];
+    var gross = Number(r.gross) || 0, net = Number(r.net) || 0;
+    tot.dec += dec; tot.g += gross; tot.n += net;
+    if (p) { tot.pg += Number(p.gross) || 0; tot.pn += Number(p.net) || 0; tot.cntPrev++; }
+    var gapDec = gross - dec;
+    var gapColor = dec > 0 ? (Math.abs(gapDec) > dec * 0.5 ? '#dc2626' : '#64748b') : '#94a3b8';
+    return '<tr>' +
+      '<td>' + (r.code != null ? r.code : '') + '</td>' +
+      '<td style="white-space:nowrap;">' + (r.fullName || r.name || emp.fullName || '') + '</td>' +
+      '<td>' + (dec > 0 ? formatNumber(dec) : '<span style="color:#94a3b8;">—</span>') + '</td>' +
+      '<td>' + formatNumber(gross) + '</td>' +
+      '<td style="color:' + gapColor + ';">' + (dec > 0 ? ((gapDec < 0 ? '−' : '+') + formatNumber(Math.abs(gapDec))) : '—') + '</td>' +
+      '<td>' + (p ? formatNumber(Number(p.gross) || 0) : '<span style="color:#94a3b8;">—</span>') + '</td>' +
+      diffCell(gross, p ? p.gross : 0, !!p) +
+      '<td>' + formatNumber(net) + '</td>' +
+      '<td>' + (p ? formatNumber(Number(p.net) || 0) : '<span style="color:#94a3b8;">—</span>') + '</td>' +
+      diffCell(net, p ? p.net : 0, !!p) +
+      '</tr>';
+  }).join('');
+  var totRow = '<tr style="background:#f0fdfa;font-weight:800;">' +
+    '<td colspan="2">جمع</td><td>' + formatNumber(tot.dec) + '</td><td>' + formatNumber(tot.g) + '</td>' +
+    '<td>' + (tot.dec > 0 ? ((tot.g - tot.dec < 0 ? '−' : '+') + formatNumber(Math.abs(tot.g - tot.dec))) : '—') + '</td>' +
+    '<td>' + (tot.cntPrev ? formatNumber(tot.pg) : '—') + '</td>' + diffCell(tot.g, tot.pg, !!tot.cntPrev) +
+    '<td>' + formatNumber(tot.n) + '</td><td>' + (tot.cntPrev ? formatNumber(tot.pn) : '—') + '</td>' + diffCell(tot.n, tot.pn, !!tot.cntPrev) +
+    '</tr>';
+  var note = prevRows.length
+    ? ('مقایسه با ' + mNames[pm] + ' ' + py + ' — ' + tot.cntPrev + ' نفر در هر دو ماه') 
+    : ('برای ' + mNames[pm] + ' ' + py + ' محاسبهٔ ذخیره‌شده‌ای نیست؛ ستون‌های «ماه قبل» خالی است.');
+  host.innerHTML =
+    '<div style="font-weight:700;color:#0f766e;margin-bottom:4px;">مقایسهٔ حکم، ناخالص و خالص با ماه قبل</div>' +
+    '<div style="font-size:0.75rem;color:#64748b;margin-bottom:8px;">' + note + ' | «اختلاف با حکم» = ناخالص این ماه − جمع مبلغ حکم (قرمز: بیش از ۵۰٪ اختلاف) — مبالغ به ریال</div>' +
+    '<div style="max-height:380px;overflow:auto;"><table style="min-width:900px;"><thead><tr>' +
+    '<th>کد</th><th>نام</th><th>مبلغ حکم</th><th>ناخالص این ماه</th><th>اختلاف با حکم</th><th>ناخالص ماه قبل</th><th>تغییر ناخالص</th><th>خالص این ماه</th><th>خالص ماه قبل</th><th>تغییر خالص</th>' +
+    '</tr></thead><tbody>' + body + totRow + '</tbody></table></div>';
+}
+
 function renderDashboard() {
   const year = Number(document.getElementById('dashYear').value) || 1405;
   const month = Number(document.getElementById('dashMonth').value) || 1;
@@ -7576,7 +7743,7 @@ function renderDashboard() {
   });
 
   function clearDash() {
-    ['dashChartUnit','dashChartWorkplace','dashChartContract','dashChartMgmt','dashChartGroup','dashTop10','dashChartTaxIns','dashItemsTable'].forEach(function(id) {
+    ['dashChartUnit','dashChartWorkplace','dashChartContract','dashChartMgmt','dashChartGroup','dashTop10','dashChartTaxIns','dashItemsTable','dashCompareCard'].forEach(function(id) {
       const el = document.getElementById(id);
       if (el) el.innerHTML = '';
     });
@@ -7688,6 +7855,7 @@ function renderDashboard() {
         return '<tr><td style="font-weight:700;color:#0f766e;">' + (i + 1) + '</td><td>' + r.code + '</td><td>' + (r.fullName || '') + '</td><td>' + (r.unit || '—') + '</td><td style="font-weight:700;color:#16a34a;">' + formatNumber(r.net) + '</td></tr>';
       }).join('') + '</tbody></table>';
   }
+  try { renderDashCompare(rows, year, month); } catch (eCmp) { console.warn('dashCompare', eCmp); }
 
   const itemMap = {};
   rows.forEach(function(r) {
