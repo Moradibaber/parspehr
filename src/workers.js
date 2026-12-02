@@ -738,6 +738,11 @@ async function storePutData(cfg, baseVersion, obj, updatedBy) {
                 obj.settings[sk] = (typeof prv === 'object') ? JSON.parse(JSON.stringify(prv)) : prv;
               }
             });
+            // دسترسی کاربر (تب‌ها/ستون‌های پرتال کارمند): فقط با ذخیره‌ی اختصاصی خودش (user-access / portal-view) تغییر می‌کند؛
+            // ذخیره‌ی فرم اصلی با نسخه‌ی قدیمی در حافظه‌ی مرورگر نباید آن را برگرداند
+            if (prev.obj.settings.userAccess && typeof prev.obj.settings.userAccess === 'object') {
+              obj.settings.userAccess = JSON.parse(JSON.stringify(prev.obj.settings.userAccess));
+            }
             // leavePolicy: اگر کلاینت ناقص فرستاد، byGroup/byContractType قبلی را حفظ کن
             if (prev.obj.settings.leavePolicy && typeof prev.obj.settings.leavePolicy === 'object') {
               if (!obj.settings.leavePolicy || typeof obj.settings.leavePolicy !== 'object') {
