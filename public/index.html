@@ -6421,6 +6421,7 @@ function getAllQuantityItemNames(year, month) {
       var bare = nm.replace(/^تعداد\s+/, '');
       // تکراری با فیلد سیستمی «روز مأموریت» نباشد
       if ((function(s){s=String(s||'').replace(/^تعداد\s+/,'').replace(/\u200c/g,'').replace(/\s+/g,' ');return (/ماموریت/.test(s)||/مأموریت/.test(s))&&/روزانه/.test(s);})(bare||nm||'')) return;
+      if (/اولاد/.test(String(bare||nm||''))) return;
       names.add(nm);
     });
   });
@@ -6626,6 +6627,7 @@ function collectDataEntryDynamicCols() {
   function addQty(name, entryType, isDed) {
     var n = String(name || '').trim();
     if (!n) return;
+    if (/اولاد/.test(String(n||''))) return;
     var bare = n.replace(/^تعداد\s+/, '').trim();
     if (!bare) return;
     // یک ستون برای «رست کاری» و «تعداد رست کاری»
