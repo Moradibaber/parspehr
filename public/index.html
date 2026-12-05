@@ -1883,6 +1883,11 @@
             <option value="hourly">ساعتی</option>
           </select>
         </div>
+        <div class="form-group" id="grp_aqmariHourlyWork">
+          <label class="check-label" title="برای اقماری: موظفی ماه = تعداد روز ماه × ۰۸:۴۵؛ کسری = موظفی − (تردد+رست+مأموریت/جاب+مرخصی‌ها بجز بدون‌حقوق و استعلاجی بلندمدت)">
+            <input type="checkbox" id="e_aqmariHourlyWork"> مشمول کارکرد ساعتی اقماری
+          </label>
+        </div>
         <div class="form-group" id="grp_dailyRate" style="display:none;">
           <label>مزد یک روز (جمع)</label>
           <input type="number" id="e_dailyRate" min="0" value="0" title="شامل مسکن، بن، اولاد، تأهل، سنوات و ... به عنوان مزد یک روز">
@@ -5514,6 +5519,7 @@ function openEmployeeModal(editId = null) {
       else el.value = emp[k] ?? (['basicSalary','seniorityBase','children','loanAmount','loanInstallments','loanRemaining'].includes(k) ? 0 : (k==='status'?'active':''));
     });
     document.getElementById('e_contractType').value = emp.contractType || 'normal';
+    var _aqw = document.getElementById('e_aqmariHourlyWork'); if (_aqw) _aqw.checked = !!emp.aqmariHourlyWork;
     document.getElementById('e_basicFixed').checked = !!emp.basicFixed;
     document.getElementById('e_seniorityFixed').checked = !!emp.seniorityFixed;
     document.getElementById('e_dailyRate').value = emp.dailyRate || 0;
@@ -5681,7 +5687,8 @@ function saveEmployee(e) {
       : (Number(document.getElementById('e_seniorityBase') && document.getElementById('e_seniorityBase').value) || 0),
     basicFixed: (!hasPerm('emp_basic_salary') && old) ? !!old.basicFixed : !!document.getElementById('e_basicFixed').checked,
     seniorityFixed: (!hasPerm('emp_basic_salary') && old) ? !!old.seniorityFixed : !!document.getElementById('e_seniorityFixed').checked,
-    contractType: document.getElementById('e_contractType').value || 'normal',
+    contractType: document.getElementById('e_contractType').value,
+    aqmariHourlyWork: !!(document.getElementById('e_aqmariHourlyWork') && document.getElementById('e_aqmariHourlyWork').checked) || 'normal',
     dailyRate: Number(document.getElementById('e_dailyRate').value) || 0,
     hourlyRate: Number(document.getElementById('e_hourlyRate').value) || 0,
     optTax10: document.getElementById('e_optTax10').value === 'yes',
