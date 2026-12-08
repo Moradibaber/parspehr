@@ -14159,7 +14159,13 @@ const BUILTIN_EMPLOYEE_HTML = `<!DOCTYPE html>
     <button class="primary" onclick="submitRequest()">ارسال برای تأیید مدیر</button>
     <div class="err" id="rqErr"></div>
   </div>
-  <div class="card panel hidden" id="panel-mine"><h2>درخواست‌های من</h2><button class="sm" onclick="loadRequests()">بروزرسانی</button><div id="mineList" style="margin-top:10px;"></div></div>
+  <div class="card panel hidden" id="panel-mine"><h2>درخواست‌های من</h2>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0;">
+      <label style="font-size:0.85rem;">سال <select id="mineFilterYear" style="padding:4px;min-width:80px;" onchange="window.__pspMineYearTouched=true"></select></label>
+      <label style="font-size:0.85rem;">ماه <select id="mineFilterMonth" style="padding:4px;min-width:110px;" onchange="window.__pspMineMonthTouched=true"></select></label>
+      <button class="sm" onclick="loadRequests()">نمایش / بروزرسانی</button>
+    </div>
+    <div id="mineList" style="margin-top:10px;"></div></div>
   <div class="card panel hidden" id="panel-approve"><h2>نتیجه درخواست‌ها (تأیید / رد زیرمجموعه)</h2>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0;">
       <label style="font-size:0.85rem;">سال <select id="reqFilterYear" style="padding:4px;min-width:80px;" onchange="window.__pspReqYearTouched=true"></select></label>
@@ -14805,66 +14811,65 @@ function reqHtml(x,forManager){
 async function loadRequests(){
   try{
     var yEl=document.getElementById('reqFilterYear'), mEl=document.getElementById('reqFilterMonth');
+    var yMine=document.getElementById('mineFilterYear'), mMine=document.getElementById('mineFilterMonth');
     var monthNames=['','فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
+    function fillOneYearSelect(el, curY, sysY, touched){
+      if(!el || el.tagName!=='SELECT') return;
+      var wantStart=(sysY||curY)-5, wantEnd=sysY||curY;
+      var needRebuild=el.options.length<3;
+      if(!needRebuild && el.options.length){
+        if(Number(el.options[el.options.length-1].value)!==wantEnd || Number(el.options[0].value)!==wantStart) needRebuild=true;
+      }
+      if(needRebuild){
+        var keep=el.value; el.innerHTML='';
+        for(var yy=wantStart; yy<=wantEnd; yy++){
+          var o=document.createElement('option'); o.value=String(yy); o.textContent=String(yy); el.appendChild(o);
+        }
+        if(touched && keep && Number(keep)>=wantStart && Number(keep)<=wantEnd) el.value=String(keep);
+        else el.value=String(sysY||curY);
+      } else if(!touched) el.value=String(sysY||curY);
+      if(!el.value) el.value=String(sysY||curY);
+    }
+    function fillOneMonthSelect(el, curM, sysM, touched){
+      if(!el || el.tagName!=='SELECT') return;
+      if(el.options.length<12){
+        el.innerHTML='';
+        for(var mm=1; mm<=12; mm++){
+          var o2=document.createElement('option'); o2.value=String(mm); o2.textContent=monthNames[mm]; el.appendChild(o2);
+        }
+      }
+      if(!touched) el.value=String(sysM||curM);
+      else if(!el.value) el.value=String(sysM||curM);
+    }
     function ensureSelectOptions(curY, curM){
-      // سال سیستم (جاری) — همیشه آخرین سال در لیست؛ امکان برگشت به چند سال قبل
       var sysY = Number((window.__pspPortalYM&&window.__pspPortalYM.y)) || Number((window.__pspYm&&window.__pspYm.y)) || 0;
       var sysM = Number((window.__pspPortalYM&&window.__pspPortalYM.m)) || Number((window.__pspYm&&window.__pspYm.m)) || 0;
       curY = Number(curY) || sysY || 1405;
       curM = Number(curM) || sysM || 1;
       if (sysY && curY > sysY) curY = sysY;
-      if(yEl && yEl.tagName==='SELECT'){
-        var wantStart = (sysY || curY) - 5;
-        var wantEnd = sysY || curY;
-        var needRebuild = yEl.options.length < 3;
-        if (!needRebuild && yEl.options.length) {
-          var lastOpt = Number(yEl.options[yEl.options.length-1].value);
-          var firstOpt = Number(yEl.options[0].value);
-          if (lastOpt !== wantEnd || firstOpt !== wantStart) needRebuild = true;
-        }
-        if (needRebuild) {
-          var keep = yEl.value;
-          yEl.innerHTML='';
-          for(var yy=wantStart; yy<=wantEnd; yy++){
-            var o=document.createElement('option'); o.value=String(yy); o.textContent=String(yy);
-            yEl.appendChild(o);
-          }
-          // پیش‌فرض سال سیستم؛ اگر کاربر سال دیگری انتخاب کرده بود حفظ شود
-          if (window.__pspReqYearTouched && keep && Number(keep) >= wantStart && Number(keep) <= wantEnd)
-            yEl.value = String(keep);
-          else
-            yEl.value = String(sysY || curY);
-        } else if (!window.__pspReqYearTouched) {
-          yEl.value = String(sysY || curY);
-        }
-      }
-      if(mEl && mEl.tagName==='SELECT'){
-        if (mEl.options.length < 12) {
-          mEl.innerHTML='';
-          for(var mm=1; mm<=12; mm++){
-            var o2=document.createElement('option'); o2.value=String(mm); o2.textContent=monthNames[mm];
-            mEl.appendChild(o2);
-          }
-        }
-        if (!window.__pspReqMonthTouched)
-          mEl.value = String(sysM || curM);
-        else if (!mEl.value)
-          mEl.value = String(sysM || curM);
-      }
-      if(yEl && !yEl.value) yEl.value=String(sysY || curY);
-      if(mEl && !mEl.value) mEl.value=String(sysM || curM);
+      fillOneYearSelect(yEl, curY, sysY, window.__pspReqYearTouched);
+      fillOneMonthSelect(mEl, curM, sysM, window.__pspReqMonthTouched);
+      fillOneYearSelect(yMine, curY, sysY, window.__pspMineYearTouched);
+      fillOneMonthSelect(mMine, curM, sysM, window.__pspMineMonthTouched);
     }
     ensureSelectOptions();
-    var y=yEl?String(yEl.value||'').trim():'', m=mEl?String(mEl.value||'').trim():'';
-    function fillYm(){
-      var py=(window.__pspPortalYM&&window.__pspPortalYM.y)||(window.__pspYm&&window.__pspYm.y)||(window.__pspRequestYm&&window.__pspRequestYm.y)||'';
-      var pm=(window.__pspPortalYM&&window.__pspPortalYM.m)||(window.__pspYm&&window.__pspYm.m)||(window.__pspRequestYm&&window.__pspRequestYm.m)||'';
-      if(py && yEl){ if(!y || !window.__pspReqYearTouched){ yEl.value=String(py); y=String(py); } }
-      if(pm && mEl){ if(!m || !window.__pspReqMonthTouched){ mEl.value=String(pm); m=String(pm); } }
-    }
-    fillYm();
+    // اولویت فیلتر: اگر کاربر فیلتر «درخواست‌های من» را عوض کرده همان؛ وگرنه فیلتر نتیجه درخواست‌ها؛ وگرنه جاری
+    var y='', m='';
+    if (window.__pspMineYearTouched && yMine && yMine.value) y=String(yMine.value);
+    else if (window.__pspReqYearTouched && yEl && yEl.value) y=String(yEl.value);
+    else if (yMine && yMine.value) y=String(yMine.value);
+    else if (yEl && yEl.value) y=String(yEl.value);
+    if (window.__pspMineMonthTouched && mMine && mMine.value) m=String(mMine.value);
+    else if (window.__pspReqMonthTouched && mEl && mEl.value) m=String(mEl.value);
+    else if (mMine && mMine.value) m=String(mMine.value);
+    else if (mEl && mEl.value) m=String(mEl.value);
     ensureSelectOptions(y, m);
-    y=yEl?String(yEl.value||'').trim():''; m=mEl?String(mEl.value||'').trim():'';
+    y = (yMine && yMine.value) || (yEl && yEl.value) || y;
+    m = (mMine && mMine.value) || (mEl && mEl.value) || m;
+    // همگام دو فیلتر اگر کاربر فقط یکی را عوض کرده
+    if (yMine && yEl && y) { if(!window.__pspReqYearTouched) yEl.value=y; if(!window.__pspMineYearTouched) yMine.value=y; }
+    if (mMine && mEl && m) { if(!window.__pspReqMonthTouched) mEl.value=m; if(!window.__pspMineMonthTouched) mMine.value=m; }
+    y=String(y||'').trim(); m=String(m||'').trim();
     var q='';
     if(y&&m) q='?year='+encodeURIComponent(y)+'&month='+encodeURIComponent(m);
     var r=await fetch('/api/emp/requests'+q,{credentials:'same-origin'}); var j=await r.json(); if(!j.ok)return;
