@@ -2180,9 +2180,12 @@ var OPERATOR_PERM_DEFS = [
   ]},
   { group: 'پرتال مأموریت/مرخصی و قرارداد', items: [
     { key: 'portal_att', label: 'تب مأموریت/مرخصی و سایر (تایم‌شیت، انواع، مجوزها)' },
-    { key: 'portal_contracts', label: 'مدیریت قراردادهای کارکنان' },
+    { key: 'portal_contracts', label: 'صدور قرارداد (PDF) / قراردادهای کارکنان' },
     { key: 'portal_view_cfg', label: 'تنظیم نمایش حکم و مشخصات در پرتال کارمند' },
-    { key: 'portal_grants', label: 'صدور مجوز مرخصی/مأموریت' }
+    { key: 'portal_grants', label: 'صدور مجوز مرخصی/مأموریت' },
+    { key: 'portal_sysmsg', label: 'پیام‌های سیستم' },
+    { key: 'portal_certs', label: 'گواهی' },
+    { key: 'portal_jobdesc', label: 'شرح شغل' }
   ]}
 ];
 
@@ -2234,7 +2237,13 @@ function defaultOperatorPermissions() {
     portal_att: true,
     portal_contracts: true,
     portal_view_cfg: false,
-    portal_grants: true
+    portal_grants: true,
+    portal_sysmsg: true,
+    portal_certs: true,
+    portal_jobdesc: true,
+    portal_sysmsg: true,
+    portal_certs: true,
+    portal_jobdesc: true
   };
 }
 
@@ -3247,7 +3256,8 @@ function applyTabVisibilityByPerm() {
     insurancetax: 'insurance_tax_export',
     salarygrade: 'salary_grade',
     adjhistory: 'adj_history',
-    changelog: 'changelog'
+    changelog: 'changelog',
+    portalatt: 'portal_att'
   };
   document.querySelectorAll('.tab-btn[data-tab]').forEach(function(btn) {
     var tab = btn.dataset.tab;
