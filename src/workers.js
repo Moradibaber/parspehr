@@ -7085,21 +7085,32 @@ async function handleEmpTimesheet(request, env) {
       if (p && p.y === year && p.m === month) reHourlyLeave += hoursBetween(x.fromTime, x.toTime);
     } else if (x.kind === 'mission' && x.mode === 'daily') {
       var daysMis = countAllDaysInMonth(x.startDate, x.endDate || x.startDate, year, month);
-      if (_isJabMissionName(_reqTypeLabel(x))) reJabDays += daysMis;
+      var _labM = _reqTypeLabel(x);
+      try {
+        if (!_labM || /^[0-9a-f-]{8,}$/i.test(_labM) || !_isJabMissionName(_labM)) {
+          var _tsM = [].concat((gd.obj.attendanceTypes || []), ((gd.obj.settings || {}).attendanceTypes) || []);
+          var _tdM = _tsM.find(function (t) { return t && (String(t.id) === String(x.typeId || _labM) || String(t.name) === _labM); });
+          if (_tdM && _tdM.name) _labM = String(_tdM.name);
+        }
+      } catch (eLM) {}
+      if (_isJabMissionName(_labM)) reJabDays += daysMis;
       else reMissionDays += daysMis;
     } else if (x.kind === 'mission' && x.mode === 'hourly') {
       const p = parseJalaliYMD(x.startDate);
       if (p && p.y === year && p.m === month) reMissionHours += hoursBetween(x.fromTime, x.toTime);
     }
   });
-  // اگر از qty ماهانه جاب ثبت شده و از درخواست نیامده
+  // qty جاب فقط وقتی از درخواست چیزی نیامده — و max نه جمع چند کلید
   try {
     if (row && row.qty && typeof row.qty === 'object') {
       var jabFromQty = 0;
       Object.keys(row.qty).forEach(function (nm) {
-        if (_isJabMissionName(nm)) jabFromQty += Number(row.qty[nm]) || 0;
+        if (!_isJabMissionName(nm)) return;
+        var v = Number(row.qty[nm]) || 0;
+        if (v > jabFromQty) jabFromQty = v;
       });
-      if (jabFromQty > reJabDays) reJabDays = jabFromQty;
+      if (reJabDays <= 0 && jabFromQty > 0) reJabDays = jabFromQty;
+      else if (reJabDays > 0 && jabFromQty > 0) reJabDays = Math.max(reJabDays, jabFromQty);
     }
   } catch (eJq) {}
   reLeaveDays = Math.round(reLeaveDays * 100) / 100;
@@ -8295,8 +8306,13 @@ async function handleAdminAbsenceReport(request, who, env) {
       var mdQty = (mdRow && mdRow.qty) || (row && row.qty) || {};
       if (mdQty && typeof mdQty === 'object') {
         var jq = 0;
-        Object.keys(mdQty).forEach(function (nm) { if (_isJabLab(nm)) jq += Number(mdQty[nm]) || 0; });
-        if (jq > aJab) aJab = jq;
+        Object.keys(mdQty).forEach(function (nm) {
+          if (!_isJabLab(nm)) return;
+          var v = Number(mdQty[nm]) || 0;
+          if (v > jq) jq = v;
+        });
+        if (aJab <= 0 && jq > 0) aJab = jq;
+        else if (aJab > 0 && jq > 0) aJab = Math.max(aJab, jq);
       }
     } catch (eQ) {}
     let workDays = 0;
@@ -8667,10 +8683,12 @@ async function handleAdminTimesheet(request, who, env) {
               if (prev.qty && typeof prev.qty === 'object') {
                 var jq = 0;
                 Object.keys(prev.qty).forEach(function (nm) {
-                  if (_isJabNmAdmin(nm)) jq += Number(prev.qty[nm]) || 0;
+                  if (!_isJabNmAdmin(nm)) return;
+                  var v = Number(prev.qty[nm]) || 0;
+                  if (v > jq) jq = v;
                 });
-                // qty جاب فقط وقتی از درخواست صفر بود
                 if (jabDaysAcc <= 0 && jq > 0) jabDaysAcc = Math.round(jq * 100) / 100;
+                else if (jabDaysAcc > 0 && jq > 0) jabDaysAcc = Math.max(jabDaysAcc, Math.round(jq * 100) / 100);
               }
             } catch (eJq) {}
           } catch (eReq) {}
@@ -9020,8 +9038,13 @@ async function handleAdminTimesheet(request, who, env) {
       var mdQty = (mdRow && mdRow.qty) || (row && row.qty) || {};
       if (mdQty && typeof mdQty === 'object') {
         var jq = 0;
-        Object.keys(mdQty).forEach(function (nm) { if (_isJabLab(nm)) jq += Number(mdQty[nm]) || 0; });
-        if (jq > aJab) aJab = jq;
+        Object.keys(mdQty).forEach(function (nm) {
+          if (!_isJabLab(nm)) return;
+          var v = Number(mdQty[nm]) || 0;
+          if (v > jq) jq = v;
+        });
+        if (aJab <= 0 && jq > 0) aJab = jq;
+        else if (aJab > 0 && jq > 0) aJab = Math.max(aJab, jq);
       }
     } catch (eQ) {}
     // بدون کد مشخص: فقط دادهٔ ذخیره‌شده (سبک) تا ۵۰۳/timeout نشود
