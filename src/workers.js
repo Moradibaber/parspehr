@@ -380,6 +380,13 @@ function _pspNavHasCustom(nav) {
 
 async function resolveEmpPortalNavTabs(cfg) {
   var candidates = [];
+  // اول data.settings — پایدارترین منبع عملی
+  try {
+    const gd = await storeGetData(cfg);
+    if (gd && !gd.fail && gd.obj && gd.obj.settings && gd.obj.settings.empPortalNavTabs &&
+        typeof gd.obj.settings.empPortalNavTabs === 'object' && Object.keys(gd.obj.settings.empPortalNavTabs).length)
+      candidates.push(gd.obj.settings.empPortalNavTabs);
+  } catch (e2) {}
   try {
     const d = await storeGetEmpPortalNavDoc(cfg);
     if (d && d.nav && typeof d.nav === 'object' && Object.keys(d.nav).length) candidates.push(d.nav);
@@ -389,14 +396,7 @@ async function resolveEmpPortalNavTabs(cfg) {
     if (sdoc && sdoc.empPortalNavTabs && typeof sdoc.empPortalNavTabs === 'object' && Object.keys(sdoc.empPortalNavTabs).length)
       candidates.push(sdoc.empPortalNavTabs);
   } catch (e1) {}
-  try {
-    const gd = await storeGetData(cfg);
-    if (gd && !gd.fail && gd.obj && gd.obj.settings && gd.obj.settings.empPortalNavTabs &&
-        typeof gd.obj.settings.empPortalNavTabs === 'object' && Object.keys(gd.obj.settings.empPortalNavTabs).length)
-      candidates.push(gd.obj.settings.empPortalNavTabs);
-  } catch (e2) {}
   if (!candidates.length) return null;
-  // ترجیح نسخه‌ای که تیک false دارد (سفارشی‌سازی کاربر)
   for (var i = 0; i < candidates.length; i++) {
     if (_pspNavHasCustom(candidates[i])) return candidates[i];
   }
@@ -2396,7 +2396,12 @@ async function handleEmpFeatures(request, env) {
       }
     }
   } catch (eN) {}
-  if (!empNavOut) empNavOut = (userAccess && userAccess.navTabs) ? userAccess.navTabs : {};
+  // هرگز به navTabs پیش‌فرض (همه true) برنگرد — اگر ذخیره نشده، null بفرست تا CSS سرور حفظ شود
+  if (empNavOut && typeof empNavOut === 'object' && Object.keys(empNavOut).length) {
+    // ok
+  } else {
+    empNavOut = null;
+  }
   return jsonResponse({
     ok: true, userAccess: userAccess, empPortalNavTabs: empNavOut,
     realJalaliYear: realJalaliYear, realJalaliMonth: realJalaliMonth, realJalaliDay: realJalaliDay,
@@ -13610,20 +13615,29 @@ async function handleAdminEmpPortalNav(request, who, env) {
   });
   Object.keys(incoming).forEach(function (k) { navOut[String(k)] = !!incoming[k]; });
 
-  // منبع اصلی پایدار — بدون موفقیت واقعی خطا بده
-  const putNav = await storePutEmpPortalNavDoc(cfg, navOut);
-  if (putNav && putNav.fail) {
-    return jsonResponse({ ok: false, error: 'store_fail', message: 'ذخیره منوی پرتال ناموفق بود' }, 502);
-  }
-  // تأیید خواندن مجدد
+  // 1) منبع اصلی: data.settings (همان جایی که بقیه تنظیمات پایدارند)
+  var dataOk = false;
   try {
-    const verify = await resolveEmpPortalNavTabs(cfg);
-    if (!verify || typeof verify !== 'object') {
-      return jsonResponse({ ok: false, error: 'store_verify_fail', message: 'ذخیره انجام شد ولی خواندن منو ناموفق بود' }, 502);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const gd = await storeGetData(cfg);
+      if (gd.fail) break;
+      if (!gd.obj) gd.obj = {};
+      if (!gd.obj.settings) gd.obj.settings = {};
+      gd.obj.settings.empPortalNavTabs = navOut;
+      try {
+        var ua = normalizeUserAccess(gd.obj.settings.userAccess);
+        ua.navTabs = Object.assign({}, navOut);
+        gd.obj.settings.userAccess = ua;
+      } catch (eUa) {}
+      const put = await storePutData(cfg, gd.version || 0, gd.obj, 'emp-portal-nav:' + (who.name || 'admin'));
+      if (put && put.conflict) continue;
+      if (put && put.fail) continue;
+      dataOk = true;
+      break;
     }
-  } catch (eV) {}
+  } catch (eData) {}
 
-  // آینه در settings و data (اختیاری؛ از دست رفتن‌شان مهم نیست)
+  // 2) settings doc
   try {
     const sfull = await storeGetSettingsDocFull(cfg);
     const sver = (sfull && sfull.version != null) ? Number(sfull.version) : 0;
@@ -13631,22 +13645,13 @@ async function handleAdminEmpPortalNav(request, who, env) {
     sobj.empPortalNavTabs = navOut;
     await storePutSettingsDoc(cfg, sver, sobj);
   } catch (eSet) {}
-  try {
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const gd = await storeGetData(cfg);
-      if (gd.fail) break;
-      if (!gd.obj) gd.obj = {};
-      if (!gd.obj.settings) gd.obj.settings = {};
-      gd.obj.settings.empPortalNavTabs = navOut;
-      var ua = normalizeUserAccess(gd.obj.settings.userAccess);
-      ua.navTabs = Object.assign({}, ua.navTabs, navOut);
-      gd.obj.settings.userAccess = ua;
-      const put = await storePutData(cfg, gd.version || 0, gd.obj, 'emp-portal-nav:' + (who.name || 'admin'));
-      if (put && put.conflict) continue;
-      break;
-    }
-  } catch (eData) {}
 
+  // 3) سند اختصاصی (بهترین تلاش)
+  try { await storePutEmpPortalNavDoc(cfg, navOut); } catch (eDoc) {}
+
+  if (!dataOk) {
+    return jsonResponse({ ok: false, error: 'store_fail', message: 'ذخیره منوی پرتال در data ناموفق بود' }, 502);
+  }
   return jsonResponse({ ok: true, empPortalNavTabs: navOut });
 }
 
@@ -14929,11 +14934,15 @@ function applyUserAccessUI(ua, empNav) {
     var btn = document.querySelector('.tab[data-tab="' + k + '"]');
     if (!btn) return;
     if (on) {
-      btn.style.display = '';
+      btn.style.removeProperty('display');
       btn.classList.remove('hidden');
     } else {
-      btn.style.display = 'none';
+      btn.style.setProperty('display', 'none', 'important');
       btn.classList.add('hidden');
+      try {
+        var pan = document.getElementById('panel-' + k) || document.querySelector('.panel[data-panel="' + k + '"]');
+        if (pan) pan.style.setProperty('display', 'none', 'important');
+      } catch (eP) {}
     }
   });
   var active = document.querySelector('.tabs .tab.active');
