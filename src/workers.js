@@ -7046,12 +7046,20 @@ async function handleEmpTimesheet(request, env) {
   // بازمحاسبه: فقط روزهای کاری (تعطیل در جمع مرخصی/مأموریت نیست؛ در جدول روزبه‌روز نمایش داده می‌شود)
   const empRow = (gd.obj.employees || []).find(function (e) { return String(e.code) === code; });
   const empCt0 = (empRow && empRow.contractType) || 'normal';
-  let reLeaveDays = 0, reHourlyLeave = 0, reMissionDays = 0, reMissionHours = 0;
+  let reLeaveDays = 0, reHourlyLeave = 0, reMissionDays = 0, reMissionHours = 0, reRestDays = 0, reJabDays = 0;
+  function _isJabMissionName(s) {
+    s = String(s || '').replace(/\u200c/g, ' ').replace(/\s+/g, ' ').trim();
+    return /جاب|خدمات\s*فنی/i.test(s);
+  }
+  function _reqTypeLabel(x) {
+    return String((x && (x.typeName || x.type || x.name)) || '');
+  }
   reqs.forEach(function (x) {
     if (x.kind === 'leave' && x.mode === 'daily') {
       x = enrichLeaveRequestFromTypes(gd.obj, x);
       if (typeof shouldSkipLeaveDaysColumn === 'function' && shouldSkipLeaveDaysColumn(gd.obj, x)) {
-        // رست: leaveDays نه؛ qty با rebuildRestQtyFromRequests
+        // رست کاری — جدا از مرخصی روزانه
+        reRestDays += countWorkingDaysInMonth(x.startDate, x.endDate || x.startDate, year, month, gd.obj, empCt0);
       } else {
         reLeaveDays += countWorkingDaysInMonth(x.startDate, x.endDate || x.startDate, year, month, gd.obj, empCt0);
       }
@@ -7059,16 +7067,30 @@ async function handleEmpTimesheet(request, env) {
       const p = parseJalaliYMD(x.startDate);
       if (p && p.y === year && p.m === month) reHourlyLeave += hoursBetween(x.fromTime, x.toTime);
     } else if (x.kind === 'mission' && x.mode === 'daily') {
-      reMissionDays += countAllDaysInMonth(x.startDate, x.endDate || x.startDate, year, month);
+      var daysMis = countAllDaysInMonth(x.startDate, x.endDate || x.startDate, year, month);
+      if (_isJabMissionName(_reqTypeLabel(x))) reJabDays += daysMis;
+      else reMissionDays += daysMis;
     } else if (x.kind === 'mission' && x.mode === 'hourly') {
       const p = parseJalaliYMD(x.startDate);
       if (p && p.y === year && p.m === month) reMissionHours += hoursBetween(x.fromTime, x.toTime);
     }
   });
+  // اگر از qty ماهانه جاب ثبت شده و از درخواست نیامده
+  try {
+    if (row && row.qty && typeof row.qty === 'object') {
+      var jabFromQty = 0;
+      Object.keys(row.qty).forEach(function (nm) {
+        if (_isJabMissionName(nm)) jabFromQty += Number(row.qty[nm]) || 0;
+      });
+      if (jabFromQty > reJabDays) reJabDays = jabFromQty;
+    }
+  } catch (eJq) {}
   reLeaveDays = Math.round(reLeaveDays * 100) / 100;
   reHourlyLeave = Math.round(reHourlyLeave * 100) / 100;
   reMissionDays = Math.round(reMissionDays * 100) / 100;
   reMissionHours = Math.round(reMissionHours * 100) / 100;
+  reRestDays = Math.round(reRestDays * 100) / 100;
+  reJabDays = Math.round(reJabDays * 100) / 100;
   const emp = (gd.obj.employees || []).find(e => String(e.code) === code);
   // day-by-day sheet (same shape as admin Excel-like timesheet)
     const dim = daysInJalaliMonth(year, month);
@@ -7228,6 +7250,8 @@ async function handleEmpTimesheet(request, env) {
     hourlyLeave: reHourlyLeave,
     missionDays: reMissionDays,
     missionHours: reMissionHours,
+    restDays: reRestDays,
+    jabDays: reJabDays,
     otHours: approvedOt || 0,
     otHoursTotal: punchOt || 0,
     otHoursUnapproved: unapprovedOt,
@@ -15016,7 +15040,11 @@ async function loadTimesheet(){
     if(_showTab('work')) _sumItems.push(['کارکرد', (j.workDays!=null?j.workDays:0)]);
     if(_showTab('leaveDaily')) _sumItems.push(['مرخصی روزانه', (j.leaveDays!=null?j.leaveDays:0)]);
     if(_showTab('leaveHourly')) _sumItems.push(['مرخصی ساعتی', _hm(j.hourlyLeave)]);
+    // رست کاری جدا از مرخصی — فقط نمایش
+    _sumItems.push(['رست کاری', (j.restDays!=null?j.restDays:0)]);
     if(_showTab('missionDaily')) _sumItems.push(['مأموریت روزانه', (j.missionDays!=null?j.missionDays:0)]);
+    // جاب خدمات فنی جدا از مأموریت روزانه — فقط نمایش
+    _sumItems.push(['جاب خدمات فنی', (j.jabDays!=null?j.jabDays:0)]);
     if(_showTab('missionHourly')) _sumItems.push(['مأموریت ساعتی', _hm(j.missionHours)]);
     if(_showTab('ot')) _sumItems.push(['اضافه‌کار', (j.otHoursHM||_hm(j.otHours))+(j.otHoursUnapproved?(' / تأییدنشده '+(j.otHoursUnapprovedHM||_hm(j.otHoursUnapproved))):'')]);
     if(_showTab('night')) _sumItems.push(['شب‌کاری', (j.nightHoursHM||_hm(j.nightHours))]);
