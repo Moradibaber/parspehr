@@ -7057,12 +7057,21 @@ async function handleEmpTimesheet(request, env) {
   reqs.forEach(function (x) {
     if (x.kind === 'leave' && x.mode === 'daily') {
       x = enrichLeaveRequestFromTypes(gd.obj, x);
-      if (typeof shouldSkipLeaveDaysColumn === 'function' && shouldSkipLeaveDaysColumn(gd.obj, x)) {
-        // رست کاری — جدا از مرخصی روزانه
-        reRestDays += countWorkingDaysInMonth(x.startDate, x.endDate || x.startDate, year, month, gd.obj, empCt0);
-      } else {
-        reLeaveDays += countWorkingDaysInMonth(x.startDate, x.endDate || x.startDate, year, month, gd.obj, empCt0);
-      }
+      var _labE = String((x.typeName || x.type || x.name || '')).replace(/\u200c/g, ' ').replace(/\s+/g, ' ').trim();
+      try {
+        if (!_labE || /^[0-9a-f-]{8,}$/i.test(_labE)) {
+          var _ts = [].concat((gd.obj.attendanceTypes || []), ((gd.obj.settings || {}).attendanceTypes) || []);
+          var _td = _ts.find(function (t) { return t && (String(t.id) === String(x.typeId || _labE)); });
+          if (_td && _td.name) _labE = String(_td.name);
+        }
+      } catch (eLab) {}
+      var isRestE = (_labE.indexOf('رست') >= 0) || /\brest\b/i.test(_labE);
+      var skipLv = false;
+      try { skipLv = (typeof shouldSkipLeaveDaysColumn === 'function' && shouldSkipLeaveDaysColumn(gd.obj, x)); } catch (eSk) {}
+      var dLvE = countWorkingDaysInMonth(x.startDate, x.endDate || x.startDate, year, month, gd.obj, empCt0);
+      if (isRestE) reRestDays += dLvE;
+      else if (skipLv) { /* غیر استحقاقی دیگر */ }
+      else reLeaveDays += dLvE;
     } else if (x.kind === 'leave' && x.mode === 'hourly') {
       const p = parseJalaliYMD(x.startDate);
       if (p && p.y === year && p.m === month) reHourlyLeave += hoursBetween(x.fromTime, x.toTime);
@@ -8242,10 +8251,22 @@ async function handleAdminAbsenceReport(request, who, env) {
         try { if (typeof enrichLeaveRequestFromTypes === 'function') x = enrichLeaveRequestFromTypes(gd.obj, x); } catch (eE) {}
         lab = _reqLab(x);
         isJab = _isJabLab(lab);
-        var isRest = false;
-        try { isRest = (typeof shouldSkipLeaveDaysColumn === 'function' && shouldSkipLeaveDaysColumn(gd.obj, x)); } catch (eS) {}
+        var labN = String(lab || '').replace(/\u200c/g, ' ').replace(/\s+/g, ' ').trim();
+        // اولویت با رست: اگر در نام «رست» باشد فقط رست — نه مرخصی
+        var isRest = (labN.indexOf('رست') >= 0) || /\brest\b/i.test(labN);
+        if (!isRest) {
+          try {
+            if (typeof isRestOrNonLeaveColumnType === 'function' && isRestOrNonLeaveColumnType(gd.obj, x)) {
+              var lab2 = _reqLab(x);
+              isRest = (String(lab2).indexOf('رست') >= 0) || /\brest\b/i.test(String(lab2));
+            }
+          } catch (eR2) {}
+        }
+        var skipLeaveCol = false;
+        try { skipLeaveCol = (typeof shouldSkipLeaveDaysColumn === 'function' && shouldSkipLeaveDaysColumn(gd.obj, x)); } catch (eS) {}
         var dLv = countWorkingDaysInMonth(x.startDate, x.endDate || x.startDate, year, month, gd.obj, ct);
         if (isRest) aRest += dLv;
+        else if (skipLeaveCol) { /* ازدواج/استعلاج/… → نه مرخصی نه رست */ }
         else aLeave += dLv;
       } else if ((kind === 'leave' || kind === 'مرخصی') && x.mode === 'hourly') {
         const p = parseJalaliYMD(x.startDate);
@@ -8593,13 +8614,20 @@ async function handleAdminTimesheet(request, who, env) {
                 try {
                   if (typeof enrichLeaveRequestFromTypes === 'function') x = enrichLeaveRequestFromTypes(gd.obj, x);
                 } catch (eEn) {}
-                var isRest = false;
+                var labL = '';
+                try { labL = String((x.typeName || x.type || x.name || '')); } catch (e0) {}
                 try {
-                  isRest = (typeof shouldSkipLeaveDaysColumn === 'function' && shouldSkipLeaveDaysColumn(gd.obj, x));
-                } catch (eS) { isRest = false; }
+                  if (typeof enrichLeaveRequestFromTypes === 'function') x = enrichLeaveRequestFromTypes(gd.obj, x);
+                  labL = String((x.typeName || x.type || x.name || labL));
+                } catch (e1) {}
+                var labLN = String(labL).replace(/\u200c/g, ' ').replace(/\s+/g, ' ').trim();
+                var isRest = (labLN.indexOf('رست') >= 0) || /\brest\b/i.test(labLN);
+                var skipLv = false;
+                try { skipLv = (typeof shouldSkipLeaveDaysColumn === 'function' && shouldSkipLeaveDaysColumn(gd.obj, x)); } catch (eS) { skipLv = false; }
                 try {
                   var dLv = countWorkingDaysInMonth(x.startDate, x.endDate || x.startDate, year, month, gd.obj, ctAcc);
                   if (isRest) restDaysAcc += dLv;
+                  else if (skipLv) { /* qty جدا */ }
                   else lvAcc += dLv;
                 } catch (eL) {}
               } else if (x.kind === 'leave' && x.mode === 'hourly') {
@@ -8948,10 +8976,22 @@ async function handleAdminTimesheet(request, who, env) {
         try { if (typeof enrichLeaveRequestFromTypes === 'function') x = enrichLeaveRequestFromTypes(gd.obj, x); } catch (eE) {}
         lab = _reqLab(x);
         isJab = _isJabLab(lab);
-        var isRest = false;
-        try { isRest = (typeof shouldSkipLeaveDaysColumn === 'function' && shouldSkipLeaveDaysColumn(gd.obj, x)); } catch (eS) {}
+        var labN = String(lab || '').replace(/\u200c/g, ' ').replace(/\s+/g, ' ').trim();
+        // اولویت با رست: اگر در نام «رست» باشد فقط رست — نه مرخصی
+        var isRest = (labN.indexOf('رست') >= 0) || /\brest\b/i.test(labN);
+        if (!isRest) {
+          try {
+            if (typeof isRestOrNonLeaveColumnType === 'function' && isRestOrNonLeaveColumnType(gd.obj, x)) {
+              var lab2 = _reqLab(x);
+              isRest = (String(lab2).indexOf('رست') >= 0) || /\brest\b/i.test(String(lab2));
+            }
+          } catch (eR2) {}
+        }
+        var skipLeaveCol = false;
+        try { skipLeaveCol = (typeof shouldSkipLeaveDaysColumn === 'function' && shouldSkipLeaveDaysColumn(gd.obj, x)); } catch (eS) {}
         var dLv = countWorkingDaysInMonth(x.startDate, x.endDate || x.startDate, year, month, gd.obj, ct);
         if (isRest) aRest += dLv;
+        else if (skipLeaveCol) { /* ازدواج/استعلاج/… → نه مرخصی نه رست */ }
         else aLeave += dLv;
       } else if ((kind === 'leave' || kind === 'مرخصی') && x.mode === 'hourly') {
         const p = parseJalaliYMD(x.startDate);
