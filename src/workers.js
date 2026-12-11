@@ -14301,23 +14301,41 @@ async function injectEmpPortalNavIntoHtml(html, env) {
     const cfg = storeConfig(env);
     if (cfg) nav = await resolveEmpPortalNavTabs(cfg);
   } catch (e) {}
-  var css = '';
+  var css = '.tab.hidden,.tabs .tab.hidden{display:none!important;visibility:hidden!important;pointer-events:none!important;}';
   if (nav && typeof nav === 'object') {
     Object.keys(nav).forEach(function (k) {
       if (!nav[k]) {
-        css += 'button.tab[data-tab="' + k + '"],.tabs .tab[data-tab="' + k + '"]{display:none!important;visibility:hidden!important;}';
+        css += 'button.tab[data-tab="' + k + '"],.tabs .tab[data-tab="' + k + '"],button[data-tab="' + k + '"]{display:none!important;visibility:hidden!important;height:0!important;overflow:hidden!important;padding:0!important;margin:0!important;border:0!important;}';
       }
     });
   }
   var boot = '<style id="pspEmpNavServer">' + css + '</style>'
-    + '<script>(function(){window.__pspEmpPortalNavTabs=' + JSON.stringify(nav) + ';'
+    + '<script>(function(){'
+    + 'window.__pspEmpPortalNavTabs=' + JSON.stringify(nav) + ';'
     + 'try{if(window.__pspEmpPortalNavTabs)sessionStorage.setItem("pspEmpPortalNavTabs",JSON.stringify(window.__pspEmpPortalNavTabs));}catch(e){}'
-    + 'function __pspHideNav(){var n=window.__pspEmpPortalNavTabs;if(!n||typeof n!=="object")return;'
-    + 'Object.keys(n).forEach(function(k){if(n[k])return;var b=document.querySelector(\'.tab[data-tab="\'+k+\'"]\');'
-    + 'if(b){b.style.setProperty("display","none","important");b.classList.add("hidden");}});'
-    + 'var t=document.querySelector(".tabs");if(t)t.classList.add("ua-ready");}'
-    + 'document.addEventListener("DOMContentLoaded",__pspHideNav);'
-    + 'setTimeout(__pspHideNav,0);setTimeout(__pspHideNav,200);setTimeout(__pspHideNav,800);'
+    + 'function __pspHideNav(){try{'
+    + 'var n=window.__pspEmpPortalNavTabs;if(!n||typeof n!=="object")return;'
+    + 'Object.keys(n).forEach(function(k){if(n[k])return;'
+    + 'document.querySelectorAll(\'[data-tab="\'+k+\'"]\').forEach(function(b){'
+    + 'b.style.setProperty("display","none","important");'
+    + 'b.style.setProperty("visibility","hidden","important");'
+    + 'b.classList.add("hidden");b.setAttribute("hidden","hidden");'
+    + '});});'
+    + 'var t=document.querySelector(".tabs");if(t)t.classList.add("ua-ready");'
+    + '}catch(eH){}}'
+    + 'function __pspFetchNav(){try{fetch("/api/emp/features?_="+Date.now(),{credentials:"same-origin",cache:"no-store"})'
+    + '.then(function(r){return r.json();}).then(function(f){'
+    + 'if(f&&f.ok&&f.empPortalNavTabs&&typeof f.empPortalNavTabs==="object"){'
+    + 'window.__pspEmpPortalNavTabs=f.empPortalNavTabs;'
+    + 'try{sessionStorage.setItem("pspEmpPortalNavTabs",JSON.stringify(f.empPortalNavTabs));}catch(eS){}'
+    + '__pspHideNav();'
+    + 'if(typeof applyUserAccessUI==="function"){try{applyUserAccessUI(f.userAccess||{},f.empPortalNavTabs);}catch(eA){}}'
+    + '}'
+    + '}).catch(function(){});}catch(eF){}}'
+    + 'document.addEventListener("DOMContentLoaded",function(){__pspHideNav();__pspFetchNav();});'
+    + 'setTimeout(__pspHideNav,0);setTimeout(__pspHideNav,100);setTimeout(__pspHideNav,500);setTimeout(__pspHideNav,1500);'
+    + 'setTimeout(__pspFetchNav,300);setTimeout(__pspFetchNav,1200);'
+    + 'setInterval(function(){__pspHideNav();},2000);'
     + '})();</script>';
   if (html.indexOf('</head>') >= 0) return html.replace('</head>', boot + '</head>');
   return boot + html;
@@ -14912,16 +14930,22 @@ async function doLogin(){
   }catch(e){err.textContent='خطا در ارتباط با سرور.'}
 }
 function applyUserAccessUI(ua, empNav) {
+  function _hasFalse(n){ if(!n||typeof n!=='object')return false; var ks=Object.keys(n); for(var i=0;i<ks.length;i++){ if(!n[ks[i]]) return true; } return false; }
   if (!empNav && ua && ua.empPortalNavTabs) empNav = ua.empPortalNavTabs;
   if (!empNav) { try { empNav = window.__pspEmpPortalNavTabs; } catch (e1) {} }
   if (!empNav) {
     try { empNav = JSON.parse(sessionStorage.getItem('pspEmpPortalNavTabs') || 'null'); } catch (e2) { empNav = null; }
   }
-  // بدون دادهٔ منوی پرتال، نمایش تب‌ها را دست نزن (CSS سرور حفظ شود)
+  // navTabs داخل userAccess فقط اگر واقعاً سفارشی (حداقل یک false) باشد
+  if ((!empNav || !_hasFalse(empNav)) && ua && ua.navTabs && _hasFalse(ua.navTabs)) empNav = ua.navTabs;
   if (!empNav || typeof empNav !== 'object' || !Object.keys(empNav).length) {
     var tabsEl0 = document.querySelector('.tabs');
     if (tabsEl0) tabsEl0.classList.add('ua-ready');
     return;
+  }
+  // اگر همه true است و قبلاً سفارشی داشتیم، قبلی را نگه دار
+  if (!_hasFalse(empNav) && window.__pspEmpPortalNavTabs && _hasFalse(window.__pspEmpPortalNavTabs)) {
+    empNav = window.__pspEmpPortalNavTabs;
   }
   try {
     window.__pspEmpPortalNavTabs = empNav;
@@ -15253,7 +15277,7 @@ async function loadTimesheet(){
         if(fj&&fj.ok&&fj.userAccess) j.userAccess=fj.userAccess;
       }catch(eF){}
     }
-    if(j.userAccess){ try{ applyUserAccessUI(j.userAccess); }catch(eA){} }
+    if(j.userAccess){ try{ applyUserAccessUI(j.userAccess, window.__pspEmpPortalNavTabs || null); }catch(eA){} }
     var sumAbs=0,sumWork=0,sumDelay=0,sumOt=0;
     if(j.daily&&j.daily.days){ j.daily.days.forEach(function(d){ sumAbs+=Number(d.hourlyAbsenceMin)||0; sumWork+=Number(d.workHours)||0; sumDelay+=Number(d.delayMin)||0; sumOt+=Number(d.otHours)||0; }); } sumAbs=sumAbs/60; if(j.otHoursTotal!=null) sumOt=Number(j.otHoursTotal)||sumOt; if(j.otHours!=null&&j.otHoursTotal==null) sumOt=Number(j.otHours)||sumOt;
     var html='<div class="box"><b>'+(j.fullName||'')+'</b> — '+monthsFa[month]+' '+year;
