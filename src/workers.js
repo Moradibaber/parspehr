@@ -15351,10 +15351,6 @@ async function loadTimesheet(){
         if(_showCol('ot')) html+='<td style="'+tdE+'">'+(d.otHoursHM&&d.otHoursHM!=='00:00'&&d.otHoursHM!=='0'?d.otHoursHM:'')+'</td>';
         if(_showCol('night')) html+='<td style="'+tdE+'color:#1d4ed8">'+(d.nightHoursHM&&d.nightHoursHM!=='00:00'?d.nightHoursHM:'')+'</td>';
         if(_showCol('eot')) html+='<td style="'+tdE+'color:#7c3aed">'+(d.earlyOtHoursHM&&d.earlyOtHoursHM!=='00:00'?d.earlyOtHoursHM:'')+'</td>';
-        var delayStr='';
-        if(d.delayMin!=null&&Number(d.delayMin)>0){var dm=Math.round(Number(d.delayMin));var dh=Math.floor(dm/60),dmm=dm%60;delayStr=(dh<10?'0':'')+dh+':'+(dmm<10?'0':'')+dmm;}
-        else if(d.delayHM&&d.delayHM!=='00:00') delayStr=d.delayHM;
-        html+='<td style="'+tdE+(delayStr?red:'')+'">'+delayStr+'</td>';
         if(_showCol('abs')) html+='<td style="'+tdE+(abs?red:'')+'">'+abs+'</td>';
         if(_showCol('mis')) html+='<td style="'+tdE+(d.missionConflict?red:'')+'">'+[d.missionDaily,d.missionHourly].filter(Boolean).join(' / ')+'</td>';
         if(_showCol('lv')) html+='<td style="'+tdE+(d.leaveConflict?red:'')+'">'+[d.leaveDaily,d.leaveHourly].filter(Boolean).join(' / ')+'</td>';
