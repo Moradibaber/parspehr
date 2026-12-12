@@ -2391,17 +2391,17 @@ async function handleEmpFeatures(request, env) {
     const cfgN = storeConfig(env);
     if (cfgN) {
       empNavOut = await resolveEmpPortalNavTabs(cfgN);
+      if (!empNavOut) {
+        const gdN = await storeGetData(cfgN);
+        if (gdN && !gdN.fail && gdN.obj && gdN.obj.settings && gdN.obj.settings.empPortalNavTabs)
+          empNavOut = gdN.obj.settings.empPortalNavTabs;
+      }
       if (empNavOut) {
         userAccess = resolveEmpPortalUserAccess({ userAccess: userAccess, empPortalNavTabs: empNavOut });
       }
     }
   } catch (eN) {}
-  // هرگز به navTabs پیش‌فرض (همه true) برنگرد — اگر ذخیره نشده، null بفرست تا CSS سرور حفظ شود
-  if (empNavOut && typeof empNavOut === 'object' && Object.keys(empNavOut).length) {
-    // ok
-  } else {
-    empNavOut = null;
-  }
+  if (!(empNavOut && typeof empNavOut === 'object' && Object.keys(empNavOut).length)) empNavOut = null;
   return jsonResponse({
     ok: true, userAccess: userAccess, empPortalNavTabs: empNavOut,
     realJalaliYear: realJalaliYear, realJalaliMonth: realJalaliMonth, realJalaliDay: realJalaliDay,
@@ -13688,12 +13688,20 @@ async function handleAdminSavePortalView(request, who, env) {
     if (empNavIn) {
       var navOut = {};
       var defs = ['payslip','request','mine','timesheet','decree','profile','contracts','balances','password','jobdesc','approve'];
+      var prevNav = (obj.settings.empPortalNavTabs && typeof obj.settings.empPortalNavTabs === 'object') ? obj.settings.empPortalNavTabs : {};
       defs.forEach(function (k) {
         if (Object.prototype.hasOwnProperty.call(empNavIn, k)) navOut[k] = !!empNavIn[k];
+        else if (Object.prototype.hasOwnProperty.call(prevNav, k)) navOut[k] = !!prevNav[k];
         else navOut[k] = true;
       });
       Object.keys(empNavIn).forEach(function (k) { navOut[String(k)] = !!empNavIn[k]; });
       obj.settings.empPortalNavTabs = navOut;
+      // همگام با userAccess.navTabs
+      try {
+        var _ua = normalizeUserAccess(obj.settings.userAccess);
+        _ua.navTabs = Object.assign({}, navOut);
+        obj.settings.userAccess = _ua;
+      } catch (eUaN) {}
     }
     if (body.userAccess && typeof body.userAccess === 'object') {
       var prev = normalizeUserAccess(obj.settings.userAccess);
@@ -14299,13 +14307,22 @@ async function injectEmpPortalNavIntoHtml(html, env) {
   var nav = null;
   try {
     const cfg = storeConfig(env);
-    if (cfg) nav = await resolveEmpPortalNavTabs(cfg);
+    if (cfg) {
+      nav = await resolveEmpPortalNavTabs(cfg);
+      if (!nav) {
+        try {
+          const gd = await storeGetData(cfg);
+          if (gd && !gd.fail && gd.obj && gd.obj.settings && gd.obj.settings.empPortalNavTabs)
+            nav = gd.obj.settings.empPortalNavTabs;
+        } catch (e2) {}
+      }
+    }
   } catch (e) {}
-  var css = '.tab.hidden,.tabs .tab.hidden{display:none!important;visibility:hidden!important;pointer-events:none!important;}';
+  var css = '.tab.hidden,[hidden].tab{display:none!important;visibility:hidden!important;pointer-events:none!important;width:0!important;height:0!important;overflow:hidden!important;padding:0!important;margin:0!important;border:0!important;}';
   if (nav && typeof nav === 'object') {
     Object.keys(nav).forEach(function (k) {
-      if (!nav[k]) {
-        css += 'button.tab[data-tab="' + k + '"],.tabs .tab[data-tab="' + k + '"],button[data-tab="' + k + '"]{display:none!important;visibility:hidden!important;height:0!important;overflow:hidden!important;padding:0!important;margin:0!important;border:0!important;}';
+      if (nav[k] === false || nav[k] === 0 || nav[k] === 'false') {
+        css += 'button.tab[data-tab="' + k + '"],.tabs .tab[data-tab="' + k + '"],button[data-tab="' + k + '"],[data-tab="' + k + '"]{display:none!important;visibility:hidden!important;}';
       }
     });
   }
@@ -14315,13 +14332,12 @@ async function injectEmpPortalNavIntoHtml(html, env) {
     + 'try{if(window.__pspEmpPortalNavTabs)sessionStorage.setItem("pspEmpPortalNavTabs",JSON.stringify(window.__pspEmpPortalNavTabs));}catch(e){}'
     + 'function __pspHideNav(){try{'
     + 'var n=window.__pspEmpPortalNavTabs;if(!n||typeof n!=="object")return;'
-    + 'Object.keys(n).forEach(function(k){if(n[k])return;'
+    + '["payslip","request","mine","timesheet","decree","profile","contracts","balances","password","jobdesc","approve"].forEach(function(k){'
+    + 'var on=Object.prototype.hasOwnProperty.call(n,k)?!!n[k]:true;'
     + 'document.querySelectorAll(\'[data-tab="\'+k+\'"]\').forEach(function(b){'
-    + 'b.style.setProperty("display","none","important");'
-    + 'b.style.setProperty("visibility","hidden","important");'
-    + 'b.classList.add("hidden");b.setAttribute("hidden","hidden");'
+    + 'if(on){b.style.removeProperty("display");b.classList.remove("hidden");b.removeAttribute("hidden");}'
+    + 'else{b.style.setProperty("display","none","important");b.classList.add("hidden");b.setAttribute("hidden","hidden");}'
     + '});});'
-    + 'var t=document.querySelector(".tabs");if(t)t.classList.add("ua-ready");'
     + '}catch(eH){}}'
     + 'function __pspFetchNav(){try{fetch("/api/emp/features?_="+Date.now(),{credentials:"same-origin",cache:"no-store"})'
     + '.then(function(r){return r.json();}).then(function(f){'
@@ -14333,9 +14349,9 @@ async function injectEmpPortalNavIntoHtml(html, env) {
     + '}'
     + '}).catch(function(){});}catch(eF){}}'
     + 'document.addEventListener("DOMContentLoaded",function(){__pspHideNav();__pspFetchNav();});'
-    + 'setTimeout(__pspHideNav,0);setTimeout(__pspHideNav,100);setTimeout(__pspHideNav,500);setTimeout(__pspHideNav,1500);'
-    + 'setTimeout(__pspFetchNav,300);setTimeout(__pspFetchNav,1200);'
-    + 'setInterval(function(){__pspHideNav();},2000);'
+    + 'setTimeout(__pspHideNav,0);setTimeout(__pspHideNav,50);setTimeout(__pspHideNav,200);setTimeout(__pspHideNav,800);setTimeout(__pspHideNav,2000);'
+    + 'setTimeout(__pspFetchNav,100);setTimeout(__pspFetchNav,600);setTimeout(__pspFetchNav,2000);'
+    + 'setInterval(function(){__pspHideNav();},1500);'
     + '})();</script>';
   if (html.indexOf('</head>') >= 0) return html.replace('</head>', boot + '</head>');
   return boot + html;
