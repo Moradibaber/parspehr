@@ -2417,6 +2417,11 @@ async function handleEmpFeatures(request, env) {
           const m2 = String(m.managerCode2 || e.managerCode2 || '');
           return m1 === my || m2 === my;
         });
+        if (!isManagerFlag && Array.isArray(gdM.obj.attendanceRequests)) {
+          isManagerFlag = gdM.obj.attendanceRequests.some(function (x) {
+            return x && (String(x.managerCode || '') === my || String(x.managerCode2 || '') === my);
+          });
+        }
       }
     }
   } catch (eM) {}
@@ -3300,13 +3305,20 @@ async function handleEmpListRequests(request, env) {
     return String(x.managerCode) === code || String(x.managerCode2) === code;
   }).slice(0, 150);
   const meta = gd.obj.portalMeta || {};
-  const isManager = (gd.obj.employees || []).some(function (e) {
+  let isManager = (gd.obj.employees || []).some(function (e) {
     if (e.status === 'inactive') return false;
     const m = meta[String(e.code)] || {};
     const m1 = m.managerCode || e.managerCode || '';
     const m2 = m.managerCode2 || e.managerCode2 || '';
     return String(m1) === code || String(m2) === code;
   });
+  // تأییدکننده سطح ۲ یا کسی که درخواست در صف دارد هم مدیر محسوب شود
+  if (!isManager && Array.isArray(gd.obj.attendanceRequests)) {
+    isManager = gd.obj.attendanceRequests.some(function (x) {
+      if (!x) return false;
+      return String(x.managerCode || '') === code || String(x.managerCode2 || '') === code;
+    });
+  }
     const st = (gd.obj && gd.obj.settings) || {};
   var cy = Number(st.currentYear) || 0;
   var cm = Number(st.currentMonth) || Number(st.activeMonth) || 0;
@@ -14414,7 +14426,7 @@ async function injectEmpPortalNavIntoHtml(html, env) {
       }
     }
   } catch (e) {}
-  var css = '#tabApprove,.tab[data-tab="approve"]{display:none!important;visibility:hidden!important;}.tab.hidden,[hidden].tab{display:none!important;visibility:hidden!important;pointer-events:none!important;width:0!important;height:0!important;overflow:hidden!important;padding:0!important;margin:0!important;border:0!important;}';
+  var css = '#tabApprove,.tab[data-tab="approve"]{display:none!important;visibility:hidden!important;}body.psp-is-manager #tabApprove,body.psp-is-manager .tab[data-tab="approve"]{display:inline-block!important;visibility:visible!important;width:auto!important;height:auto!important;overflow:visible!important;pointer-events:auto!important;}.tab.hidden,[hidden].tab{display:none!important;visibility:hidden!important;pointer-events:none!important;width:0!important;height:0!important;overflow:hidden!important;padding:0!important;margin:0!important;border:0!important;}';
   if (nav && typeof nav === 'object') {
     Object.keys(nav).forEach(function (k) {
       if (nav[k] === false || nav[k] === 0 || nav[k] === 'false') {
@@ -14435,8 +14447,8 @@ async function injectEmpPortalNavIntoHtml(html, env) {
     + 'else{b.style.setProperty("display","none","important");b.classList.add("hidden");b.setAttribute("hidden","hidden");}'
     + '});});'
     + 'var ab=document.getElementById("tabApprove");'
-    + 'if(ab){if(window.__pspIsManager){ab.style.removeProperty("display");ab.classList.remove("hidden");ab.removeAttribute("hidden");}'
-    + 'else{ab.style.setProperty("display","none","important");ab.classList.add("hidden");ab.setAttribute("hidden","hidden");}}'
+    + 'if(ab){if(window.__pspIsManager){try{document.body.classList.add("psp-is-manager");}catch(e){} ab.classList.remove("hidden");ab.removeAttribute("hidden");ab.style.setProperty("display","inline-block","important");ab.style.setProperty("visibility","visible","important");}'
+    + 'else{try{document.body.classList.remove("psp-is-manager");}catch(e){} ab.classList.add("hidden");ab.setAttribute("hidden","hidden");ab.style.setProperty("display","none","important");}}'
     + '}catch(eH){}}'
     + 'function __pspFetchNav(){try{fetch("/api/emp/features?_="+Date.now(),{credentials:"same-origin",cache:"no-store"})'
     + '.then(function(r){return r.json();}).then(function(f){'
@@ -15089,18 +15101,19 @@ function applyUserAccessUI(ua, empNav) {
       } catch (eP) {}
     }
   });
-  // نتیجه درخواست‌ها: فقط مدیر — هرگز از navTabs روشن نشود
+  // نتیجه درخواست‌ها: فقط مدیر/تأییدکننده
   (function(){
     var btn = document.getElementById('tabApprove') || document.querySelector('.tab[data-tab="approve"]');
     if (!btn) return;
     if (window.__pspIsManager) {
-      btn.style.removeProperty('display');
-      btn.classList.remove('hidden');
-      btn.removeAttribute('hidden');
+      try{ document.body.classList.add('psp-is-manager'); }catch(e1){}
+      btn.classList.remove('hidden'); btn.removeAttribute('hidden');
+      btn.style.setProperty('display','inline-block','important');
+      btn.style.setProperty('visibility','visible','important');
     } else {
-      btn.style.setProperty('display', 'none', 'important');
-      btn.classList.add('hidden');
-      btn.setAttribute('hidden', 'hidden');
+      try{ document.body.classList.remove('psp-is-manager'); }catch(e2){}
+      btn.classList.add('hidden'); btn.setAttribute('hidden','hidden');
+      btn.style.setProperty('display','none','important');
     }
   })();
   var active = document.querySelector('.tabs .tab.active');
@@ -15425,7 +15438,18 @@ async function loadRequests(){
     mine.innerHTML=!(j.mine||[]).length?'<div class="sub">درخواستی در این ماه نیست.</div>':j.mine.map(function(x){return reqHtml(x,false)}).join('');
     var tab=document.getElementById('tabApprove');
     // only managers see this tab
-    window.__pspIsManager=!!j.isManager; if(tab){ if(j.isManager){ tab.classList.remove('hidden'); tab.removeAttribute('hidden'); tab.style.removeProperty('display'); } else { tab.classList.add('hidden'); tab.setAttribute('hidden','hidden'); tab.style.setProperty('display','none','important'); } }
+    window.__pspIsManager=!!j.isManager;
+    try{ if(j.isManager) document.body.classList.add('psp-is-manager'); else document.body.classList.remove('psp-is-manager'); }catch(eB){}
+    if(tab){
+      if(j.isManager){
+        tab.classList.remove('hidden'); tab.removeAttribute('hidden');
+        tab.style.setProperty('display','inline-block','important');
+        tab.style.setProperty('visibility','visible','important');
+      } else {
+        tab.classList.add('hidden'); tab.setAttribute('hidden','hidden');
+        tab.style.setProperty('display','none','important');
+      }
+    }
     var list=j.managedForMe||j.pendingForMe||[];
     document.getElementById('pendingList').innerHTML=!list.length?'<div class="sub">درخواستی برای زیرمجموعه نیست.</div>':list.map(function(x){return reqHtml(x,true)}).join('');
   }catch(e){}
