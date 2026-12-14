@@ -2402,13 +2402,32 @@ async function handleEmpFeatures(request, env) {
     }
   } catch (eN) {}
   if (!(empNavOut && typeof empNavOut === 'object' && Object.keys(empNavOut).length)) empNavOut = null;
+  var isManagerFlag = false;
+  try {
+    const cfgM = storeConfig(env);
+    if (cfgM) {
+      const gdM = await storeGetData(cfgM);
+      if (gdM && !gdM.fail && gdM.obj && Array.isArray(gdM.obj.employees)) {
+        const meta = gdM.obj.portalMeta || {};
+        const my = String(sess.code || '');
+        isManagerFlag = gdM.obj.employees.some(function (e) {
+          if (!e || e.status === 'inactive') return false;
+          const m = meta[String(e.code)] || {};
+          const m1 = String(m.managerCode || e.managerCode || '');
+          const m2 = String(m.managerCode2 || e.managerCode2 || '');
+          return m1 === my || m2 === my;
+        });
+      }
+    }
+  } catch (eM) {}
   return jsonResponse({
     ok: true, userAccess: userAccess, empPortalNavTabs: empNavOut,
     realJalaliYear: realJalaliYear, realJalaliMonth: realJalaliMonth, realJalaliDay: realJalaliDay,
     requestYear: requestYear, requestMonth: requestMonth, requestGraceDays: requestGraceDays,
     inGrace: _pcInGrace,
     currentYear: adminYear, currentMonth: adminMonth,
-    isSafetyOfficer: isSafetyOfficerFlag
+    isSafetyOfficer: isSafetyOfficerFlag,
+    isManager: isManagerFlag
   });
 }
 
@@ -14395,7 +14414,7 @@ async function injectEmpPortalNavIntoHtml(html, env) {
       }
     }
   } catch (e) {}
-  var css = '.tab.hidden,[hidden].tab{display:none!important;visibility:hidden!important;pointer-events:none!important;width:0!important;height:0!important;overflow:hidden!important;padding:0!important;margin:0!important;border:0!important;}';
+  var css = '#tabApprove,.tab[data-tab="approve"]{display:none!important;visibility:hidden!important;}.tab.hidden,[hidden].tab{display:none!important;visibility:hidden!important;pointer-events:none!important;width:0!important;height:0!important;overflow:hidden!important;padding:0!important;margin:0!important;border:0!important;}';
   if (nav && typeof nav === 'object') {
     Object.keys(nav).forEach(function (k) {
       if (nav[k] === false || nav[k] === 0 || nav[k] === 'false') {
@@ -14409,20 +14428,26 @@ async function injectEmpPortalNavIntoHtml(html, env) {
     + 'try{if(window.__pspEmpPortalNavTabs)sessionStorage.setItem("pspEmpPortalNavTabs",JSON.stringify(window.__pspEmpPortalNavTabs));}catch(e){}'
     + 'function __pspHideNav(){try{'
     + 'var n=window.__pspEmpPortalNavTabs;if(!n||typeof n!=="object")return;'
-    + '["payslip","request","mine","timesheet","decree","profile","contracts","balances","password","jobdesc","approve"].forEach(function(k){'
+    + '["payslip","request","mine","timesheet","decree","profile","contracts","balances","password","jobdesc"].forEach(function(k){'
     + 'var on=Object.prototype.hasOwnProperty.call(n,k)?!!n[k]:true;'
     + 'document.querySelectorAll(\'[data-tab="\'+k+\'"]\').forEach(function(b){'
     + 'if(on){b.style.removeProperty("display");b.classList.remove("hidden");b.removeAttribute("hidden");}'
     + 'else{b.style.setProperty("display","none","important");b.classList.add("hidden");b.setAttribute("hidden","hidden");}'
     + '});});'
+    + 'var ab=document.getElementById("tabApprove");'
+    + 'if(ab){if(window.__pspIsManager){ab.style.removeProperty("display");ab.classList.remove("hidden");ab.removeAttribute("hidden");}'
+    + 'else{ab.style.setProperty("display","none","important");ab.classList.add("hidden");ab.setAttribute("hidden","hidden");}}'
     + '}catch(eH){}}'
     + 'function __pspFetchNav(){try{fetch("/api/emp/features?_="+Date.now(),{credentials:"same-origin",cache:"no-store"})'
     + '.then(function(r){return r.json();}).then(function(f){'
-    + 'if(f&&f.ok&&f.empPortalNavTabs&&typeof f.empPortalNavTabs==="object"){'
+    + 'if(f&&f.ok){'
+    + 'if(typeof f.isManager==="boolean") window.__pspIsManager=!!f.isManager;'
+    + 'if(f.empPortalNavTabs&&typeof f.empPortalNavTabs==="object"){'
     + 'window.__pspEmpPortalNavTabs=f.empPortalNavTabs;'
     + 'try{sessionStorage.setItem("pspEmpPortalNavTabs",JSON.stringify(f.empPortalNavTabs));}catch(eS){}'
+    + '}'
     + '__pspHideNav();'
-    + 'if(typeof applyUserAccessUI==="function"){try{applyUserAccessUI(f.userAccess||{},f.empPortalNavTabs);}catch(eA){}}'
+    + 'if(typeof applyUserAccessUI==="function"){try{applyUserAccessUI(f.userAccess||{},f.empPortalNavTabs||window.__pspEmpPortalNavTabs||null);}catch(eA){}}'
     + '}'
     + '}).catch(function(){});}catch(eF){}}'
     + 'document.addEventListener("DOMContentLoaded",function(){__pspHideNav();__pspFetchNav();});'
@@ -14529,7 +14554,7 @@ const BUILTIN_EMPLOYEE_HTML = `<!DOCTYPE html>
       <button class="tab active" data-tab="payslip" onclick="showTab('payslip')">فیش حقوقی</button>
       <button class="tab" data-tab="request" onclick="showTab('request')">درخواست مرخصی/مأموریت</button>
       <button class="tab" data-tab="mine" onclick="showTab('mine')">درخواست‌های من</button>
-      <button class="tab hidden" data-tab="approve" id="tabApprove" onclick="showTab('approve')">نتیجه درخواست‌ها</button>
+      <button class="tab hidden" data-tab="approve" id="tabApprove" hidden style="display:none!important" onclick="showTab('approve')">نتیجه درخواست‌ها</button>
       <button class="tab" data-tab="timesheet" onclick="showTab('timesheet')">تایم‌شیت</button>
       <button class="tab" data-tab="decree" id="tabDecree" onclick="showTab('decree')">حکم</button>
       <button class="tab" data-tab="profile" id="tabProfile" onclick="showTab('profile')">مشخصات پرسنلی</button>
@@ -15045,10 +15070,9 @@ function applyUserAccessUI(ua, empNav) {
     sessionStorage.setItem('pspEmpPortalNavTabs', JSON.stringify(empNav));
   } catch (e3) {}
   window.__pspUaNav = empNav;
-    var keys = ['payslip','request','mine','timesheet','decree','profile','contracts','balances','password','jobdesc','approve'];
+    var keys = ['payslip','request','mine','timesheet','decree','profile','contracts','balances','password','jobdesc'];
   keys.forEach(function(k) {
     var on = Object.prototype.hasOwnProperty.call(empNav, k) ? !!empNav[k] : true;
-    if (k === 'approve') on = on && !!window.__pspIsManager;
     var btn = document.querySelector('.tab[data-tab="' + k + '"]');
     if (!btn) return;
     if (on) {
@@ -15065,6 +15089,20 @@ function applyUserAccessUI(ua, empNav) {
       } catch (eP) {}
     }
   });
+  // نتیجه درخواست‌ها: فقط مدیر — هرگز از navTabs روشن نشود
+  (function(){
+    var btn = document.getElementById('tabApprove') || document.querySelector('.tab[data-tab="approve"]');
+    if (!btn) return;
+    if (window.__pspIsManager) {
+      btn.style.removeProperty('display');
+      btn.classList.remove('hidden');
+      btn.removeAttribute('hidden');
+    } else {
+      btn.style.setProperty('display', 'none', 'important');
+      btn.classList.add('hidden');
+      btn.setAttribute('hidden', 'hidden');
+    }
+  })();
   var active = document.querySelector('.tabs .tab.active');
   if (active && active.classList.contains('hidden')) {
     var all = document.querySelectorAll('.tabs .tab[data-tab]');
