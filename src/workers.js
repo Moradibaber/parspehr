@@ -163,7 +163,7 @@ const PORTAL_ADMIN_JS =
   "      fetch('/api/admin/attendance-requests', {\n        method:'POST', headers:{'Content-Type':'application/json'}, credentials:'same-origin',\n        body: JSON.stringify(body)\n      }).then(function(r){ return r.text().then(function(txt){ var j=null; try{ j=txt?JSON.parse(txt):null; }catch(e){ j=null; } return { status:r.status, j:j, txt:txt }; }); }).then(function(res){\n        var j = res.j;\n        if(!j || !j.ok){ if(st){ st.style.color='#b91c1c'; st.textContent=(j && (j.message||j.error)) ? String(j.message||j.error) : ('خطا ' + (res.status||'')); } return; }\n        window.__pspReqRows = j.requests || [];\n        renderReqSheet();\n        if(st){ st.style.color='#16a34a'; st.textContent = (window.__pspReqRows.length)+' درخواست'; }\n      }).catch(function(e){ if(st){ st.style.color='#b91c1c'; st.textContent='خطا: ' + String(e && e.message ? e.message : e); } });\n    }\n    document.getElementById('pspReqLoad').onclick = loadReqSheet;\n    document.getElementById('pspReqAddRow').onclick = function(){\n      var yEl = document.getElementById('pspReqYear') || document.getElementById('pspCurYear');\n      var mEl = document.getElementById('pspReqMonth') || document.getElementById('pspCurMonth');\n      var y = String((yEl && yEl.value) || '1405');\n      var m = String((mEl && mEl.value) || '8');\n      if (m.length < 2) m = '0' + m;\n      var d0 = y + '/' + m + '/01';\n      if (!window.__pspReqOpenYears) window.__pspReqOpenYears = {};\n      window.__pspReqOpenYears[y] = true;\n      window.__pspReqRows.unshift({\n        id:'', empCode:'', empName:'', typeId: (window.__pspTypes[0]&&window.__pspTypes[0].id)||'',\n        startDate:d0, endDate:d0, fromTime:'', toTime:'', place:'', reason:'', status:'approved', createdAt: new Date().toISOString()\n      });\n      renderReqSheet();\n      try {\n        var box = document.getElementById('pspReqSheet');\n        if (box) box.scrollTop = 0;\n        var panel = document.getElementById('pspReqAddRow');\n        if (panel && panel.scrollIntoView) panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });\n        window.scrollTo({ top: 0, behavior: 'smooth' });\n      } catch (eSc) {}\n    };\n    // auto load when tab opens (after types)\n    setTimeout(function(){ try{ loadReqSheet(); }catch(e){} }, 500);\n    function pspRepLoadXlsx() {\n      return new Promise(function(resolve, reject) {\n        if (window.XLSX) return resolve(window.XLSX);\n        function add(src, next) {\n          var s = document.createElement('script'); s.src = src;\n          s.onload = function(){ if (window.XLSX) resolve(window.XLSX); else if (next) next(); else reject(new Error('xlsx')); };\n          s.onerror = function(){ if (next) next(); else reject(new Error('xlsx')); };\n          document.head.appendChild(s);\n        }\n        add('https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js', function(){ add('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'); });\n      });\n    }\n    function pspRepStatusFa(s) {\n      if (s === 'approved') return 'تأیید نهایی';\n      if (s === 'approved_l1') return 'تأیید سطح ۱';\n      if (s === 'rejected') return 'رد شده';\n      return 'در انتظار';\n    }\n    function pspRepDownloadBlob(blob, name) {\n      var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;\n      document.body.appendChild(a); a.click();\n" +
   "      setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1500);\n    }\n    function pspJKey(s) {\n      s = String(s == null ? '' : s)\n        .replace(/[۰-۹]/g, function(c){ return String(c.charCodeAt(0) - 1776); })\n        .replace(/[٠-٩]/g, function(c){ return String(c.charCodeAt(0) - 1632); });\n      var m = s.match(/(\\d{3,4})[\\/\\-.](\\d{1,2})[\\/\\-.](\\d{1,2})/);\n      return m ? (Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3])) : 0;\n    }\n    function pspRepEmps() {\n      var emps = [];\n      try { if (typeof pspGrantEmpSource === 'function') emps = pspGrantEmpSource() || []; } catch (e0) {}\n      if (!emps.length) { try { if (typeof pspGetAppData === 'function') { var d = pspGetAppData(); if (d && d.employees) emps = d.employees; } } catch (e1) {} }\n      if (!emps.length) { try { if (window.data && window.data.employees) emps = window.data.employees; } catch (e2) {} }\n      return (emps || []).filter(Boolean).slice().sort(function(a, b){ return String(a.fullName || '').localeCompare(String(b.fullName || ''), 'fa'); });\n    }\n    function pspMsCodes(id) {\n      var r = document.getElementById(id);\n      if (!r || !r.__sel) return [];\n      return Object.keys(r.__sel).filter(function(k){ return r.__sel[k]; });\n    }\n    function pspMsInit(id) {\n      var root = document.getElementById(id);\n      if (!root || root.__psInit) return;\n      root.__psInit = true;\n      root.__sel = {};\n      var inp = root.querySelector('.psp-ms-input'), pop = root.querySelector('.psp-ms-pop');\n      var list = root.querySelector('.psp-ms-list'), srch = root.querySelector('.psp-ms-search'), all = root.querySelector('.psp-ms-all');\n      function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\"/g, '&quot;'); }\n      function summary() {\n        var n = Object.keys(root.__sel).filter(function(k){ return root.__sel[k]; }).length;\n        inp.value = n ? (n + ' نفر انتخاب شده') : '';\n      }\n      function render() {\n        var q = (srch.value || '').trim();\n        var h = '';\n        pspRepEmps().forEach(function(e) {\n          var code = String(e.code || '');\n          var nm = String(e.fullName || code);\n          if (q && (nm + ' ' + code).indexOf(q) < 0) return;\n          h += '<label style=\"display:flex;align-items:center;gap:6px;padding:2px 2px;cursor:pointer;\">'\n            + '<input type=\"checkbox\" class=\"psp-ms-cb\" style=\"width:auto;height:auto;margin:0;\" value=\"' + esc(code) + '\"' + (root.__sel[code] ? ' checked' : '') + '>'\n            + '<span>' + esc(nm) + ' <span style=\"color:#94a3b8;\">(' + esc(code) + ')</span></span></label>';\n        });\n        list.innerHTML = h || '<div style=\"color:#94a3b8;padding:4px;\">موردی یافت نشد</div>';\n      }\n      inp.onclick = function() {\n        if (pop.style.display === 'block') { pop.style.display = 'none'; }\n        else { pop.style.display = 'block'; render(); }\n      };\n      list.onchange = function(ev) {\n        var cb = ev.target;\n        if (cb && cb.classList && cb.classList.contains('psp-ms-cb')) { root.__sel[cb.value] = cb.checked; summary(); }\n      };\n      srch.oninput = render;\n      all.onchange = function() {\n        list.querySelectorAll('.psp-ms-cb').forEach(function(cb){ cb.checked = all.checked; root.__sel[cb.value] = all.checked; });\n        summary();\n      };\n" +
   "      document.addEventListener('click', function(ev) { if (!root.contains(ev.target)) pop.style.display = 'none'; });\n    }\n    pspMsInit('pspRepCodeMs');\n    pspMsInit('pspRepCtrCodeMs');\n    pspMsInit('pspRepTsCodeMs');\n    var pspRepBtn = document.getElementById('pspRepReqXlsx');\n    if (pspRepBtn) pspRepBtn.onclick = function() {\n      var msg = document.getElementById('pspRepStatusMsg');\n      function say(t, ok) { if (msg) { msg.style.color = ok ? '#16a34a' : '#b91c1c'; msg.textContent = t; } }\n      var year = Number(document.getElementById('pspRepYear').value);\n      var month = Number(document.getElementById('pspRepMonth').value);\n      var codes = pspMsCodes('pspRepCodeMs');\n      var kindF = (document.getElementById('pspRepKind') || {}).value || '';\n      var fromD = ((document.getElementById('pspRepFrom') || {}).value || '').trim();\n      var toD = ((document.getElementById('pspRepTo') || {}).value || '').trim();\n      var stf = document.getElementById('pspRepStatus').value;\n      if (msg) { msg.style.color = '#64748b'; msg.textContent = 'در حال دریافت درخواست‌ها…'; }\n      pspRepBtn.disabled = true;\n      fetch('/api/admin/attendance-requests', {\n        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',\n        body: JSON.stringify({ year: year, month: month, codes: codes, kind: kindF, fromDate: fromD, toDate: toD })\n      }).then(function(r){ return r.json(); }).then(function(j) {\n        if (!j || !j.ok) { say('خطا: ' + ((j && (j.message || j.error)) || 'نامشخص')); pspRepBtn.disabled = false; return; }\n        var types = {}; (window.__pspTypes || []).forEach(function(t){ types[t.id] = t.name; });\n        var rows = (j.requests || []).filter(function(x){ return !stf || x.status === stf; });\n        if (!rows.length) { say('درخواستی برای این فیلتر وجود ندارد'); pspRepBtn.disabled = false; return; }\n        var head = ['کد', 'نام', 'نوع', 'از تاریخ', 'تا تاریخ', 'از ساعت', 'تا ساعت', 'محل', 'دلیل', 'وضعیت'];\n        var data = rows.map(function(x) {\n          return [String(x.empCode || ''), x.empName || '', x.typeName || types[x.typeId] || x.typeId || '',\n            x.startDate || '', x.endDate || '', x.fromTime || '', x.toTime || '', x.place || '', x.reason || '', pspRepStatusFa(x.status)];\n        });\n        var fname = (fromD || toD) ? ('requests-' + (fromD || 'start').replace(/[\\/\\\\]/g, '-') + '_' + (toD || 'end').replace(/[\\/\\\\]/g, '-')) : ('requests-' + year + '-' + (month < 10 ? '0' : '') + month);\n        pspRepLoadXlsx().then(function(XLSX) {\n          var ws = XLSX.utils.aoa_to_sheet([head].concat(data));\n          ws['!cols'] = [{wch:12},{wch:22},{wch:16},{wch:12},{wch:12},{wch:9},{wch:9},{wch:18},{wch:28},{wch:14}];\n          var wb = XLSX.utils.book_new();\n          wb.Workbook = { Views: [{ RTL: true }] };\n          XLSX.utils.book_append_sheet(wb, ws, 'درخواست‌ها');\n          XLSX.writeFile(wb, fname + '.xlsx');\n          say(rows.length + ' ردیف در فایل اکسل ذخیره شد', true);\n        }).catch(function() {\n          function esc(v){ v = String(v == null ? '' : v); return '\"' + v.replace(/\"/g, '\"\"') + '\"'; }\n          var csv = [head].concat(data).map(function(r){ return r.map(esc).join(','); }).join('\\r\\n');\n          pspRepDownloadBlob(new Blob(['\\ufeff' + csv], { type: 'text/csv;charset=utf-8' }), fname + '.csv');\n          say('کتابخانه اکسل بارگذاری نشد؛ فایل CSV (قابل‌باز در اکسل) ذخیره شد', true);\n" +
-  "        }).then(function(){ pspRepBtn.disabled = false; });\n      }).catch(function() { say('خطا در ارتباط'); pspRepBtn.disabled = false; });\n    };\n    // خلاصه تایم‌شیت ماهانه (پرتال کارکنان)\n    (function(){\n      function syncTsYm(){\n        try{\n          var y = document.getElementById('pspRepYear'), m = document.getElementById('pspRepMonth');\n          var ty = document.getElementById('pspRepTsYear'), tm = document.getElementById('pspRepTsMonth');\n          if (y && ty && !ty.dataset.touched) ty.value = y.value;\n          if (m && tm && !tm.dataset.touched) tm.value = m.value;\n        }catch(e){}\n      }\n      ['pspRepTsYear','pspRepTsMonth'].forEach(function(id){\n        var el = document.getElementById(id);\n        if (el) el.addEventListener('change', function(){ el.dataset.touched = '1'; });\n      });\n      syncTsYm();\n      var btn = document.getElementById('pspRepTsXlsx');\n      if (!btn) return;\n      btn.onclick = function(){\n        var msg = document.getElementById('pspRepTsMsg');\n        function say(t, ok){ if (msg){ msg.style.color = ok ? '#16a34a' : '#b91c1c'; msg.textContent = t; } }\n        var year = Number((document.getElementById('pspRepTsYear')||{}).value);\n        var month = Number((document.getElementById('pspRepTsMonth')||{}).value);\n        if (!(year >= 1300 && year <= 1600) || !(month >= 1 && month <= 12)) {\n          say('سال/ماه نامعتبر است'); return;\n        }\n        var selected = (typeof pspMsCodes==='function') ? pspMsCodes('pspRepTsCodeMs') : [];\n        var allCodes = [];\n        if (selected && selected.length) {\n          allCodes = selected.slice();\n        } else if (typeof pspRepEmps === 'function') {\n          allCodes = (pspRepEmps() || []).map(function(e){ return String(e.code||''); }).filter(Boolean);\n        }\n        if (!allCodes.length) { say('هیچ کارمندی برای گزارش نیست'); return; }\n        say('در حال دریافت خلاصه برای ' + allCodes.length + ' نفر…', true);\n        btn.disabled = true;\n        function num(v){ var n = Number(v); return isFinite(n) ? n : 0; }\n        function cell(v){\n          if (v == null || v === '') return 0;\n          if (typeof v === 'number') return Math.round(v * 100) / 100;\n          return v;\n        }\n        function fetchOne(code){\n          return fetch('/api/admin/timesheet', {\n            method: 'POST',\n            headers: { 'Content-Type': 'application/json' },\n            credentials: 'same-origin',\n            body: JSON.stringify({ year: year, month: month, light: true, summary: true, mode: 'report', codes: [String(code)] })\n          }).then(function(r){\n            return r.text().then(function(tx){\n              var j = null;\n              try { j = tx ? JSON.parse(tx) : null; } catch (pe) {\n                throw new Error('پاسخ نامعتبر از سرور (' + r.status + ')');\n              }\n              if (!r.ok || !j || !j.ok) {\n                throw new Error((j && (j.message || j.error)) || ('خطای سرور ' + r.status));\n              }\n              return (j.rows && j.rows[0]) ? j.rows[0] : { code: code };\n            });\n          });\n        }\n        var rows = [];\n        var idx = 0;\n        function next(){\n          if (idx >= allCodes.length) {\n            finish(rows);\n            return;\n          }\n          var code = allCodes[idx++];\n          say('در حال دریافت… ' + idx + ' / ' + allCodes.length + ' (' + code + ')', true);\n" +
+  "        }).then(function(){ pspRepBtn.disabled = false; });\n      }).catch(function() { say('خطا در ارتباط'); pspRepBtn.disabled = false; });\n    };\n    // خلاصه تایم‌شیت ماهانه (پرتال کارکنان)\n    (function(){\n      function syncTsYm(){\n        try{\n          var y = document.getElementById('pspRepYear'), m = document.getElementById('pspRepMonth');\n          var ty = document.getElementById('pspRepTsYear'), tm = document.getElementById('pspRepTsMonth');\n          if (y && ty && !ty.dataset.touched) ty.value = y.value;\n          if (m && tm && !tm.dataset.touched) tm.value = m.value;\n        }catch(e){}\n      }\n      ['pspRepTsYear','pspRepTsMonth'].forEach(function(id){\n        var el = document.getElementById(id);\n        if (el) el.addEventListener('change', function(){ el.dataset.touched = '1'; });\n      });\n      syncTsYm();\n      var btn = document.getElementById('pspRepTsXlsx');\n      if (!btn) return;\n      btn.onclick = function(){\n        var msg = document.getElementById('pspRepTsMsg');\n        function say(t, ok){ if (msg){ msg.style.color = ok ? '#16a34a' : '#b91c1c'; msg.textContent = t; } }\n        var year = Number((document.getElementById('pspRepTsYear')||{}).value);\n        var month = Number((document.getElementById('pspRepTsMonth')||{}).value);\n        if (!(year >= 1300 && year <= 1600) || !(month >= 1 && month <= 12)) {\n          say('سال/ماه نامعتبر است'); return;\n        }\n        var selected = (typeof pspMsCodes==='function') ? pspMsCodes('pspRepTsCodeMs') : [];\n        var allCodes = [];\n        if (selected && selected.length) {\n          allCodes = selected.slice();\n        } else if (typeof pspRepEmps === 'function') {\n          allCodes = (pspRepEmps() || []).map(function(e){ return String(e.code||''); }).filter(Boolean);\n        }\n        if (!allCodes.length) { say('هیچ کارمندی برای گزارش نیست'); return; }\n        say('در حال دریافت خلاصه برای ' + allCodes.length + ' نفر…', true);\n        btn.disabled = true;\n        function num(v){ var n = Number(v); return isFinite(n) ? n : 0; }\n        function cell(v){\n          if (v == null || v === '') return 0;\n          if (typeof v === 'number') return Math.round(v * 100) / 100;\n          return v;\n        }\n        function fetchOne(code){\n          return fetch('/api/admin/timesheet-summary-report', {\n            method: 'POST',\n            headers: { 'Content-Type': 'application/json' },\n            credentials: 'same-origin',\n            body: JSON.stringify({ year: year, month: month, codes: [String(code)] })\n          }).then(function(r){\n            return r.text().then(function(tx){\n              var j = null;\n              try { j = tx ? JSON.parse(tx) : null; } catch (pe) {\n                throw new Error('پاسخ نامعتبر از سرور (' + r.status + ')');\n              }\n              if (!r.ok || !j || !j.ok) {\n                throw new Error((j && (j.message || j.error)) || ('خطای سرور ' + r.status));\n              }\n              return (j.rows && j.rows[0]) ? j.rows[0] : { code: code };\n            });\n          });\n        }\n        var rows = [];\n        var idx = 0;\n        function next(){\n          if (idx >= allCodes.length) {\n            finish(rows);\n            return;\n          }\n          var code = allCodes[idx++];\n          say('در حال دریافت… ' + idx + ' / ' + allCodes.length + ' (' + code + ')', true);\n" +
   "          fetchOne(code).then(function(row){\n            rows.push(row);\n            // فاصله کوتاه برای جلوگیری از فشار روی ورکر\n            setTimeout(next, 30);\n          }).catch(function(err){\n            say((err && err.message) ? err.message : 'خطا در ارتباط');\n            btn.disabled = false;\n          });\n        }\n        function finish(rows){\n          if (!rows.length) { say('ردیفی یافت نشد'); btn.disabled = false; return; }\n          var head = [\n            'کد پرسنلی', 'نام', 'واحد',\n            'کارکرد (روز)',\n            'مرخصی استحقاقی (روز)',\n            'مرخصی ساعتی',\n            'رست کاری (روز)',\n            'مأموریت روزانه (روز)',\n            'مأموریت ساعتی',\n            'جاب خدمات فنی (روز)',\n            'اضافه‌کار تأییدشده',\n            'اضافه‌کار تأییدنشده',\n            'اضافه‌کار کل',\n            'شب‌کاری',\n            'غیبت ساعتی',\n            'غیبت روزانه',\n            'روزهای حضور (تردد)',\n            'کسر از کارکرد'\n          ];\n          var data = rows.map(function(r){\n            var otApp = cell(r.otHours);\n            var otUn = cell(r.otHoursUnapproved);\n            var otTot = (r.otHoursTotal != null) ? cell(r.otHoursTotal) : (num(otApp) + num(otUn));\n            return [\n              String(r.code || ''),\n              r.fullName || '',\n              r.unit || '',\n              cell(r.workDays),\n              cell(r.leaveDays),\n              cell(r.hourlyLeave),\n              cell(r.restDays),\n              cell(r.missionDays),\n              cell(r.missionHours),\n              cell(r.jabDays),\n              otApp,\n              otUn,\n              otTot,\n              cell(r.nightHours),\n              cell(r.hourlyAbsenceHours),\n              cell(r.absenceDays),\n              cell(r.punchDays),\n              cell(r.netDeductionDays)\n            ];\n          });\n          var fname = 'timesheet-summary-' + year + '-' + (month < 10 ? '0' : '') + month;\n          var aoa = [head].concat(data);\n          function doneOk(n){ say(n + ' نفر در فایل ذخیره شد', true); btn.disabled = false; }\n          function doneFail(){\n            function esc(v){ v = String(v == null ? '' : v); return '\"' + v.replace(/\"/g, '\"\"') + '\"'; }\n            var csv = aoa.map(function(r){ return r.map(esc).join(','); }).join('\\r\\n');\n            var blob = new Blob(['\\ufeff' + csv], { type: 'text/csv;charset=utf-8' });\n            var a = document.createElement('a');\n            a.href = URL.createObjectURL(blob);\n            a.download = fname + '.csv';\n            document.body.appendChild(a); a.click(); a.remove();\n            say(rows.length + ' نفر در CSV ذخیره شد', true);\n            btn.disabled = false;\n          }\n          if (typeof pspRepLoadXlsx === 'function') {\n            pspRepLoadXlsx().then(function(XLSX){\n              var ws = XLSX.utils.aoa_to_sheet(aoa);\n              var wb = XLSX.utils.book_new();\n              wb.Workbook = { Views: [{ RTL: true }] };\n              XLSX.utils.book_append_sheet(wb, ws, 'تایم‌شیت');\n              XLSX.writeFile(wb, fname + '.xlsx');\n              doneOk(rows.length);\n            }).catch(doneFail);\n          } else if (typeof pspDownloadXlsx === 'function') {\n            try { pspDownloadXlsx(fname + '.xlsx', aoa, 'تایم‌شیت'); doneOk(rows.length); }\n            catch (e1) { doneFail(); }\n          } else {\n            doneFail();\n          }\n        }\n        next();\n      };\n" +
   "    })();\n    // گزارش قراردادها\n    var PSP_CTR_HEAD = ['کد','نام','واحد','سمت','نوع','مدت (ماه)','از تاریخ','تا تاریخ','وضعیت','تأیید ادمین','امضاشده','نام فایل امضا','نمایش به کارمند','توضیح','تاریخ ایجاد','ایجادکننده'];\n    function pspCtrEsc(v){ return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }\n    function pspCtrDt(iso){ if(!iso) return ''; try{ var d=new Date(iso); return isNaN(d.getTime())?String(iso):d.toLocaleDateString('fa-IR'); }catch(e){ return String(iso); } }\n    function pspCtrRowArr(r){\n      return [String(r.empCode||''), r.fullName||'', r.unit||'', r.position||'', r.type||'', r.duration===''||r.duration==null?'':r.duration,\n        r.from||'', r.to||'', r.status||'', r.approved?'بله':'خیر', r.signed?'بله':'خیر', r.fileName||'', r.visible?'بله':'خیر',\n        r.note||'', pspCtrDt(r.createdAt), r.createdBy||''];\n    }\n    function pspCtrFiltered(rows){\n      var codes = pspMsCodes('pspRepCtrCodeMs');\n      var type = (document.getElementById('pspRepCtrType')||{}).value||'';\n      var st = (document.getElementById('pspRepCtrStatus')||{}).value||'';\n      return (rows||[]).filter(function(r){\n        if (codes.length && codes.indexOf(String(r.empCode)) < 0) return false;\n        if (type && r.typeKey !== type) return false;\n        if (st && r.statusKey !== st) return false;\n        var fKey = pspJKey((document.getElementById('pspRepCtrFrom') || {}).value), tKey = pspJKey((document.getElementById('pspRepCtrTo') || {}).value);\n        if (fKey || tKey) {\n          var rs = pspJKey(r.from), re = pspJKey(r.to) || rs;\n          if (!rs) rs = re;\n          if (!rs) return false;\n          if (fKey && re < fKey) return false;\n          if (tKey && rs > tKey) return false;\n        }\n        return true;\n      });\n    }\n    function pspRenderContractsReport(rows) {\n      var box = document.getElementById('pspRepContractsBox');\n      if (!box) return;\n      if (!rows || !rows.length) { box.innerHTML = '<div style=\"color:#64748b;font-size:0.85rem;\">قراردادی یافت نشد.</div>'; return; }\n      var h = '<table style=\"width:100%;border-collapse:collapse;font-size:0.75rem;\"><thead><tr style=\"background:#ecfdf5;\">';\n      PSP_CTR_HEAD.forEach(function(t){ h += '<th style=\"border:1px solid #99f6e4;padding:4px 6px;white-space:nowrap;\">' + t + '</th>'; });\n      h += '</tr></thead><tbody>';\n      rows.forEach(function(r){\n        h += '<tr>';\n        pspCtrRowArr(r).forEach(function(v){ h += '<td style=\"border:1px solid #e2e8f0;padding:3px 5px;white-space:nowrap;\">' + pspCtrEsc(v) + '</td>'; });\n        h += '</tr>';\n      });\n      box.innerHTML = h + '</tbody></table>';\n    }\n    function pspCtrFetch(then) {\n      var msg = document.getElementById('pspRepContractsMsg');\n      if (msg) { msg.style.color = '#64748b'; msg.textContent = 'در حال بارگذاری…'; }\n      fetch('/api/admin/contracts-report', { credentials: 'same-origin', cache: 'no-store' })\n        .then(function(r){ return r.json(); })\n        .then(function(j){\n          if (!j || !j.ok) { if (msg) { msg.style.color = '#b91c1c'; msg.textContent = (j && (j.message||j.error)) || 'خطا'; } return; }\n          window.__pspContractsReport = j.rows || [];\n          var rows = pspCtrFiltered(window.__pspContractsReport);\n          pspRenderContractsReport(rows);\n" +
   "          if (msg) { msg.style.color = '#16a34a'; msg.textContent = rows.length + ' قرارداد' + (rows.length !== window.__pspContractsReport.length ? (' (از ' + window.__pspContractsReport.length + ')') : ''); }\n          if (then) then(rows);\n        }).catch(function(){ if (msg) { msg.style.color='#b91c1c'; msg.textContent='خطا در ارتباط'; } });\n    }\n    function pspCtrCsvDownload(data, fname) {\n      function esc(v){ v = String(v==null?'':v); return '\"' + v.replace(/\"/g,'\"\"') + '\"'; }\n      var csv = [PSP_CTR_HEAD].concat(data).map(function(r){ return r.map(esc).join(','); }).join('\\r\\n');\n      pspRepDownloadBlob(new Blob(['\\ufeff' + csv], { type: 'text/csv;charset=utf-8' }), fname + '.csv');\n    }\n    function pspCtrExport(kind) {\n      pspCtrFetch(function(rows){\n        var msg = document.getElementById('pspRepContractsMsg');\n        if (!rows.length) { if (msg) { msg.style.color = '#b91c1c'; msg.textContent = 'قراردادی برای خروجی وجود ندارد'; } return; }\n        var data = rows.map(pspCtrRowArr);\n        var fname = 'contracts-' + new Date().toISOString().slice(0,10);\n        if (kind === 'csv') { pspCtrCsvDownload(data, fname); return; }\n        pspRepLoadXlsx().then(function(XLSX){\n          var ws = XLSX.utils.aoa_to_sheet([PSP_CTR_HEAD].concat(data));\n          ws['!cols'] = [{wch:11},{wch:22},{wch:18},{wch:18},{wch:10},{wch:10},{wch:12},{wch:12},{wch:16},{wch:11},{wch:10},{wch:22},{wch:14},{wch:28},{wch:12},{wch:14}];\n          var wb = XLSX.utils.book_new();\n          wb.Workbook = { Views: [{ RTL: true }] };\n          XLSX.utils.book_append_sheet(wb, ws, 'قراردادها');\n          XLSX.writeFile(wb, fname + '.xlsx');\n          if (msg) { msg.style.color = '#16a34a'; msg.textContent = rows.length + ' قرارداد در فایل اکسل ذخیره شد'; }\n        }).catch(function(){\n          pspCtrCsvDownload(data, fname);\n          if (msg) { msg.style.color = '#16a34a'; msg.textContent = 'کتابخانه اکسل بارگذاری نشد؛ فایل CSV (قابل‌باز در اکسل) ذخیره شد'; }\n        });\n      });\n    }\n    var btnCtr = document.getElementById('pspRepContractsBtn');\n    if (btnCtr) btnCtr.onclick = function(){ pspCtrFetch(null); };\n    var btnCtrX = document.getElementById('pspRepContractsXlsx');\n    if (btnCtrX) btnCtrX.onclick = function(){ pspCtrExport('xlsx'); };\n    var btnCtrCsv = document.getElementById('pspRepContractsCsv');\n    if (btnCtrCsv) btnCtrCsv.onclick = function(){ pspCtrExport('csv'); };\n\n    // گزارش غیبت روزانه و کسر کار\n    (function(){\n      function absMsg(t, ok) {\n        var el = document.getElementById('pspRepAbsMsg');\n        if (!el) return;\n        el.textContent = t || '';\n        el.style.color = ok === false ? '#b91c1c' : '#0f766e';\n      }\n      function absYm() {\n        var y = Number((document.getElementById('pspRepAbsYear') || {}).value) || Number((document.getElementById('pspCurYear') || {}).value) || 1405;\n        var m = Number((document.getElementById('pspRepAbsMonth') || {}).value) || Number((document.getElementById('pspCurMonth') || {}).value) || 1;\n        return { year: y, month: m };\n      }\n      function downloadXlsx(XLSX, sheetName, rows, fname) {\n        var ws = XLSX.utils.aoa_to_sheet(rows);\n        var wb = XLSX.utils.book_new();\n        XLSX.utils.book_append_sheet(wb, ws, sheetName);\n        XLSX.writeFile(wb, fname + '.xlsx');\n      }\n      function runAbsReport(mode) {\n        var ym = absYm();\n        absMsg('در حال دریافت…');\n" +
@@ -8804,6 +8804,192 @@ async function handleAdminAbsenceReport(request, who, env) {
   }
 }
 
+
+async function handleAdminTimesheetSummaryReport(request, who, env) {
+  try {
+    if (who.role !== 'admin' && who.role !== 'operator') {
+      return jsonResponse({ ok: false, error: 'forbidden' }, 403);
+    }
+    const r = await readBody(request);
+    if (r.error) return r.error;
+    const body = r.body || {};
+    const year = Number(body.year);
+    const month = Number(body.month);
+    if (!isInt(year, 1300, 1600) || !isInt(month, 1, 12)) {
+      return jsonResponse({ ok: false, error: 'bad_request', message: 'سال/ماه نامعتبر' }, 400);
+    }
+    const cfg = storeConfig(env);
+    if (!cfg) return jsonResponse({ ok: false, error: 'sync_not_configured' }, 503);
+    const gd = await storeGetData(cfg);
+    if (gd.fail) return storeFailResponse(gd.fail);
+    if (!gd.obj) return jsonResponse({ ok: false, error: 'no_data' }, 404);
+
+    const key = year + '-' + month;
+    const keyPad = year + '-' + String(month).padStart(2, '0');
+    const md = (gd.obj.monthlyData && (gd.obj.monthlyData[key] || gd.obj.monthlyData[keyPad])) || {};
+    const emps = Array.isArray(gd.obj.employees) ? gd.obj.employees : [];
+    const empBy = {};
+    emps.forEach(function (e) {
+      if (e && e.code != null) empBy[String(e.code)] = e;
+    });
+
+    var codeList = [];
+    var codeSet = {};
+    function addCode(c) {
+      c = String(c || '').trim();
+      if (!c || codeSet[c]) return;
+      codeSet[c] = true;
+      codeList.push(c);
+    }
+    try {
+      var bodyCodes = body.codes;
+      if (Array.isArray(bodyCodes)) bodyCodes.forEach(addCode);
+      else if (bodyCodes && typeof bodyCodes === 'object') {
+        Object.keys(bodyCodes).forEach(function (c) { if (bodyCodes[c]) addCode(c); });
+      }
+    } catch (e0) {}
+    try {
+      var single = String(body.code || body.empCode || '').trim();
+      if (single) addCode(single);
+    } catch (e1) {}
+    if (!codeList.length || body.allActive === true || body.all === true) {
+      if (!codeList.length) {
+        emps.forEach(function (e) {
+          if (e && e.status !== 'inactive' && e.code) addCode(e.code);
+        });
+      }
+    }
+
+    // غنی‌سازی از درخواست‌های تأییدشده همان ماه
+    const reqs = Array.isArray(gd.obj.attendanceRequests) ? gd.obj.attendanceRequests : [];
+    function inMonth(x) {
+      if (!x) return false;
+      var sd = String(x.startDate || '');
+      // 1405/09/01 or 1405-9-1
+      var m1 = sd.match(/^(\d{4})[\/\-](\d{1,2})/);
+      if (!m1) return false;
+      return Number(m1[1]) === year && Number(m1[2]) === month;
+    }
+    function isJabName(nm) {
+      nm = String(nm || '');
+      return nm.indexOf('جاب') >= 0 || nm.indexOf('خدمات فنی') >= 0;
+    }
+    function isRestName(nm) {
+      nm = String(nm || '');
+      return nm.indexOf('رست') >= 0;
+    }
+    function daysOf(x) {
+      try {
+        if (x.mode === 'hourly') return 0;
+        var a = parseJalaliYMD(String(x.startDate || ''));
+        var b = parseJalaliYMD(String(x.endDate || x.startDate || ''));
+        if (!a || !b) return 1;
+        // rough day count
+        if (a.y === b.y && a.m === b.m) return Math.max(1, b.d - a.d + 1);
+        return 1;
+      } catch (e) { return 1; }
+    }
+    function hoursOf(x) {
+      try {
+        if (x.mode !== 'hourly') return 0;
+        var ft = String(x.fromTime || '0:0').split(':');
+        var tt = String(x.toTime || '0:0').split(':');
+        var m0 = Number(ft[0]) * 60 + Number(ft[1] || 0);
+        var m1 = Number(tt[0]) * 60 + Number(tt[1] || 0);
+        var d = m1 - m0;
+        if (d < 0) d += 24 * 60;
+        return Math.round((d / 60) * 100) / 100;
+      } catch (e) { return 0; }
+    }
+
+    const rows = codeList.map(function (code) {
+      const emp = empBy[code] || {};
+      const row = (md && typeof md === 'object' && (md[code] || md[String(code)])) || {};
+      var leaveDays = Number(row.leaveDays) || 0;
+      var hourlyLeave = Number(row.hourlyLeave) || 0;
+      var missionDays = Number(row.missionDays) || 0;
+      var missionHours = Number(row.missionHours) || 0;
+      var restDays = Number(row.restDays) || 0;
+      var jabDays = Number(row.jabDays) || 0;
+      var workDays = Number(row.workDays) || 0;
+      var otHours = Number(row.otHours) || 0;
+      var otHoursTotal = row.otHoursTotal != null ? Number(row.otHoursTotal) : otHours;
+      var otHoursUnapproved = Number(row.otHoursUnapproved) || 0;
+      var nightHours = Number(row.nightHours) || 0;
+      var hourlyAbsenceHours = Number(row.hourlyAbsenceHours) || 0;
+      var absenceDays = Number(row.absenceDays) || 0;
+      var punchDays = Number(row.punchDays) || 0;
+      var netDeductionDays = Number(row.netDeductionDays) || 0;
+
+      // اگر فیلدهای مرخصی/ماموریت خالی‌اند از درخواست‌های تأییدشده پر کن
+      var needReq = (leaveDays === 0 && hourlyLeave === 0 && missionDays === 0 && restDays === 0 && jabDays === 0);
+      if (needReq || true) {
+        var lv = 0, hl = 0, mdays = 0, mhrs = 0, rst = 0, jab = 0;
+        reqs.forEach(function (x) {
+          if (String(x.empCode || x.code || '') !== String(code)) return;
+          if (x.status !== 'approved' && x.status !== 'approved_l1') return;
+          if (!inMonth(x)) return;
+          var tnm = String(x.typeName || x.typeId || '');
+          if (x.kind === 'mission' || tnm.indexOf('مامور') >= 0 || tnm.indexOf('مأمور') >= 0) {
+            if (isJabName(tnm)) jab += daysOf(x);
+            else if (x.mode === 'hourly') mhrs += hoursOf(x);
+            else mdays += daysOf(x);
+          } else if (isRestName(tnm)) {
+            rst += daysOf(x);
+          } else {
+            if (x.mode === 'hourly') hl += hoursOf(x);
+            else lv += daysOf(x);
+          }
+        });
+        if (leaveDays <= 0 && lv > 0) leaveDays = Math.round(lv * 100) / 100;
+        if (hourlyLeave <= 0 && hl > 0) hourlyLeave = Math.round(hl * 100) / 100;
+        if (missionDays <= 0 && mdays > 0) missionDays = Math.round(mdays * 100) / 100;
+        if (missionHours <= 0 && mhrs > 0) missionHours = Math.round(mhrs * 100) / 100;
+        if (restDays <= 0 && rst > 0) restDays = Math.round(rst * 100) / 100;
+        if (jabDays <= 0 && jab > 0) jabDays = Math.round(jab * 100) / 100;
+      }
+
+      return {
+        code: code,
+        fullName: emp.fullName || row.fullName || '',
+        unit: emp.unit || row.unit || '',
+        workDays: workDays,
+        leaveDays: leaveDays,
+        hourlyLeave: hourlyLeave,
+        missionDays: missionDays,
+        missionHours: missionHours,
+        restDays: restDays,
+        jabDays: jabDays,
+        otHours: otHours,
+        otHoursTotal: otHoursTotal,
+        otHoursUnapproved: otHoursUnapproved,
+        nightHours: nightHours,
+        hourlyAbsenceHours: hourlyAbsenceHours,
+        absenceDays: absenceDays,
+        punchDays: punchDays,
+        netDeductionDays: netDeductionDays
+      };
+    });
+
+    return jsonResponse({
+      ok: true,
+      year: year,
+      month: month,
+      rows: rows,
+      light: true,
+      report: true,
+      count: rows.length
+    });
+  } catch (e) {
+    try { console.error('[timesheet-summary-report]', e); } catch (e0) {}
+    return jsonResponse({
+      ok: false,
+      error: 'server_error',
+      message: String(e && e.message ? e.message : e)
+    }, 500);
+  }
+}
+
 async function handleAdminTimesheet(request, who, env) {
   try {
   if (who.role !== 'admin' && who.role !== 'operator') {
@@ -13229,6 +13415,7 @@ async function route(request, env, users, found) {
   if (path === '/api/admin/set-emp-password') return handleAdminSetEmpPassword(request, who, env);
   if (path === '/api/admin/set-manager') return handleAdminSetManager(request, who, env);
   if (path === '/api/admin/get-manager') return handleAdminGetManager(request, who, env);
+  if (path === '/api/admin/timesheet-summary-report') return handleAdminTimesheetSummaryReport(request, who, env);
   if (path === '/api/admin/timesheet') return handleAdminTimesheet(request, who, env);
   if (path === '/api/admin/bulk-hourly-cover') return handleAdminBulkHourlyCover(request, who, env);
   if (path === '/api/admin/shortfall-settings') return handleAdminShortfallSettings(request, who, env);
