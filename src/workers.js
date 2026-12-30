@@ -14990,7 +14990,7 @@ async function injectEmpPortalNavIntoHtml(html, env) {
     + 'function __pspHideNav(){try{'
     + 'var n=window.__pspEmpPortalNavTabs;if(!n||typeof n!=="object")return;'
     + '["payslip","request","mine","timesheet","decree","profile","contracts","balances","password","jobdesc"].forEach(function(k){'
-    + 'var on=Object.prototype.hasOwnProperty.call(n,k)?!!n[k]:true;'
+    + 'var _hf=false;try{Object.keys(n).forEach(function(x){if(!n[x])_hf=true;});}catch(e){} var on=Object.prototype.hasOwnProperty.call(n,k)?!!n[k]:(!_hf);'
     + 'document.querySelectorAll(\'[data-tab="\'+k+\'"]\').forEach(function(b){'
     + 'if(on){b.style.removeProperty("display");b.classList.remove("hidden");b.removeAttribute("hidden");}'
     + 'else{b.style.setProperty("display","none","important");b.classList.add("hidden");b.setAttribute("hidden","hidden");}'
@@ -15014,7 +15014,7 @@ async function injectEmpPortalNavIntoHtml(html, env) {
     + 'document.addEventListener("DOMContentLoaded",function(){__pspHideNav();__pspFetchNav();});'
     + 'setTimeout(__pspHideNav,0);setTimeout(__pspHideNav,50);setTimeout(__pspHideNav,200);setTimeout(__pspHideNav,800);setTimeout(__pspHideNav,2000);'
     + 'setTimeout(__pspFetchNav,100);setTimeout(__pspFetchNav,600);setTimeout(__pspFetchNav,2000);'
-    + 'setInterval(function(){__pspHideNav();},1500);'
+    + 'setInterval(function(){__pspHideNav();},500);'
     + '})();</script>';
   if (html.indexOf('</head>') >= 0) return html.replace('</head>', boot + '</head>');
   return boot + html;
@@ -15605,9 +15605,65 @@ async function doLogin(){
     var j=await r.json();
     if(!j.ok){err.textContent=j.message||'کد یا رمز اشتباه است یا دسترسی غیرفعال است.';return}
     showApp(j);
+    try{ if(typeof __pspShowPortalQr==='function') __pspShowPortalQr(); }catch(eQr){}
     if(j.mustChangePassword) setTimeout(function(){alert('رمز فعلی همان کد پرسنلی است. از بخش تغییر رمز عوض کنید.');},300);
   }catch(e){err.textContent='خطا در ارتباط با سرور.'}
 }
+function __pspNavHasFalse(n){if(!n||typeof n!=='object')return false;var ks=Object.keys(n);for(var i=0;i<ks.length;i++){if(!n[ks[i]])return true;}return false;}
+function __pspSetEmpNav(incoming){
+  if(!incoming||typeof incoming!=='object')return window.__pspEmpPortalNavTabs||null;
+  var cur=window.__pspEmpPortalNavTabs;
+  if(cur&&__pspNavHasFalse(cur)&&!__pspNavHasFalse(incoming))return cur;
+  window.__pspEmpPortalNavTabs=incoming;
+  try{sessionStorage.setItem('pspEmpPortalNavTabs',JSON.stringify(incoming));}catch(e){}
+  try{if(typeof __pspHideNav==='function')__pspHideNav();}catch(e2){}
+  try{if(typeof applyUserAccessUI==='function')applyUserAccessUI(window.__pspLastUA||{},incoming);}catch(e3){}
+  return incoming;
+}
+
+function __pspShowPortalQr(){
+  try{
+    var old=document.getElementById('pspFloatQr');
+    if(old) old.remove();
+    var url=String(location.href||'').split('#')[0].split('?')[0];
+    if(!url) return;
+    var wrap=document.createElement('div');
+    wrap.id='pspFloatQr';
+    wrap.title='برای بزرگ‌نمایی کلیک کنید';
+    wrap.style.cssText='position:fixed;bottom:18px;left:18px;z-index:99999;background:#fff;border:2px solid #0f766e;border-radius:12px;padding:8px;box-shadow:0 8px 28px rgba(0,0,0,.22);cursor:pointer;text-align:center;font-family:Tahoma,sans-serif;transition:transform .2s,opacity .4s;';
+    var img=document.createElement('img');
+    img.alt='QR';
+    img.width=96; img.height=96;
+    img.style.cssText='display:block;width:96px;height:96px;';
+    img.src='https://api.qrserver.com/v1/create-qr-code/?size=180x180&margin=8&data='+encodeURIComponent(url);
+    var cap=document.createElement('div');
+    cap.textContent='لینک ورود';
+    cap.style.cssText='font-size:11px;color:#0f766e;margin-top:4px;font-weight:600;';
+    wrap.appendChild(img); wrap.appendChild(cap);
+    var big=false;
+    wrap.onclick=function(){
+      big=!big;
+      if(big){
+        wrap.style.transform='scale(2.2)';
+        wrap.style.transformOrigin='left bottom';
+        img.width=160; img.height=160;
+        img.style.width='160px'; img.style.height='160px';
+      } else {
+        wrap.style.transform='scale(1)';
+        img.width=96; img.height=96;
+        img.style.width='96px'; img.style.height='96px';
+      }
+    };
+    document.body.appendChild(wrap);
+    setTimeout(function(){
+      try{
+        wrap.style.opacity='0';
+        setTimeout(function(){ try{ wrap.remove(); }catch(e){} }, 450);
+      }catch(e2){}
+    }, 10000);
+  }catch(e){}
+}
+
 function applyUserAccessUI(ua, empNav) {
   function _hasFalse(n){ if(!n||typeof n!=='object')return false; var ks=Object.keys(n); for(var i=0;i<ks.length;i++){ if(!n[ks[i]]) return true; } return false; }
   if (!empNav && ua && ua.empPortalNavTabs) empNav = ua.empPortalNavTabs;
@@ -15745,7 +15801,7 @@ function showApp(j){
     .then(function(n){
       if (n && n.ok && (n.empPortalNavTabs || n.navTabs)) {
         var nav = n.empPortalNavTabs || n.navTabs;
-        window.__pspEmpPortalNavTabs = nav;
+        window.__pspEmpPortalNavTabs = (typeof __pspSetEmpNav==='function' ? (__pspSetEmpNav(nav)||nav) : nav);
         try { sessionStorage.setItem('pspEmpPortalNavTabs', JSON.stringify(nav)); } catch (e) {}
         applyUserAccessUI(j.userAccess || {}, nav);
       }
@@ -15756,7 +15812,7 @@ function showApp(j){
     .then(function(f){
       if (f && f.ok) {
         if (f.empPortalNavTabs) {
-          window.__pspEmpPortalNavTabs = f.empPortalNavTabs;
+          window.__pspEmpPortalNavTabs = __pspSetEmpNav(f.empPortalNavTabs) || f.empPortalNavTabs;
           try { sessionStorage.setItem('pspEmpPortalNavTabs', JSON.stringify(f.empPortalNavTabs)); } catch(eC2){}
         }
         applyUserAccessUI(f.userAccess || {}, f.empPortalNavTabs || window.__pspEmpPortalNavTabs || null);
